@@ -29,6 +29,51 @@ $baseMhz = (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSp
 if (-not $baseMhz -or $baseMhz -le 0) { $baseMhz = 0 }
 $cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 
+# --- % Processor Performance sin depender del idioma de Windows ---
+# Get-Counter solo acepta nombres localizados: en un Windows en espanol
+# '\Processor Information(...)' no existe, Get-Counter devuelve $null y el
+# indexado de abajo mataba el script entero (GPU, temps y discos en blanco).
+# Traducir por las tablas de Perflib no alcanza: este contador es de un
+# proveedor v2 y no figura en 'Counter 00A'. PdhAddEnglishCounter es la API
+# hecha para esto. Lee igual que Get-Counter -MaxSamples 1: dos muestras a 1 s
+# y sin tope en 100 (este contador pasa de 100 con turbo).
+$pdhPerf = $null
+try {
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PdhIngles {
+    [StructLayout(LayoutKind.Explicit)]
+    struct Valor { [FieldOffset(0)] public uint Estado; [FieldOffset(8)] public double Doble; }
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    static extern uint PdhOpenQueryW(string fuente, IntPtr usuario, out IntPtr consulta);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    static extern uint PdhAddEnglishCounterW(IntPtr consulta, string ruta, IntPtr usuario, out IntPtr contador);
+    [DllImport("pdh.dll")]
+    static extern uint PdhCollectQueryData(IntPtr consulta);
+    [DllImport("pdh.dll")]
+    static extern uint PdhGetFormattedCounterValue(IntPtr contador, uint formato, IntPtr tipo, out Valor valor);
+    const uint PDH_FMT_DOUBLE = 0x200, PDH_FMT_NOCAP100 = 0x8000;
+    public static object Abrir(string ruta) {
+        IntPtr q, c;
+        if (PdhOpenQueryW(null, IntPtr.Zero, out q) != 0) return null;
+        if (PdhAddEnglishCounterW(q, ruta, IntPtr.Zero, out c) != 0) return null;
+        return new IntPtr[] { q, c };
+    }
+    public static double? Leer(object h) {
+        IntPtr[] p = (IntPtr[])h;
+        if (PdhCollectQueryData(p[0]) != 0) return null;
+        System.Threading.Thread.Sleep(1000);
+        if (PdhCollectQueryData(p[0]) != 0) return null;
+        Valor v;
+        if (PdhGetFormattedCounterValue(p[1], PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, IntPtr.Zero, out v) != 0) return null;
+        return v.Doble;
+    }
+}
+'@
+    $pdhPerf = [PdhIngles]::Abrir('\Processor Information(_Total)\% Processor Performance')
+} catch { $pdhPerf = $null }
+
 # --- velocidad de la RAM: una sola vez, SMBIOS no cambia mientras Windows corre ---
 # ConfiguredClockSpeed es la velocidad a la que esta corriendo; Speed es la del
 # SPD. Se prefiere la configurada y se cae a la otra si la placa no la reporta.
@@ -166,7 +211,8 @@ while ($true) {
     }
 
     if ($baseMhz -gt 0) {
-        $perf = (Get-Counter '\Processor Information(_Total)\% Processor Performance' -MaxSamples 1).CounterSamples[0].CookedValue
+        $perf = $null
+        if ($null -ne $pdhPerf) { $perf = [PdhIngles]::Leer($pdhPerf) }
         if ($null -ne $perf) {
             $caps.pdh = $true
             $out.pdh = [ordered]@{ 'cpu.clock' = [int]($baseMhz * $perf / 100.0); 'cpu.name' = $cpuName }
