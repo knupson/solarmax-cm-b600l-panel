@@ -6,6 +6,7 @@ pytest-hang.txt
 
 vmaxpanel.log
 vmaxpanel-estado.json
+vmaxpanel-prefs.json
 tray.log
 daemon/panel.log
 daemon/panel.err

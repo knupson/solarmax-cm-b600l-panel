@@ -34,7 +34,7 @@ _LIGHT = {
     "accent_text": "#FFFFFF",
     "border": "#C8C8C8",
     "selection": "#0F62C4",
-    "selection_text": "#FFFFFF",
+    "selection_text": "#FFF8F2",
     # The status bar. Contrast against `bg` is checked by a test rather than
     # eyeballed: the previous green was picked for a light window and became
     # nearly invisible the moment there was a dark one.
@@ -44,18 +44,18 @@ _LIGHT = {
 }
 
 _DARK = {
-    "bg": "#1E1F22",
-    "surface": "#26282C",
-    "field": "#2E3035",
-    "text": "#E8E8EA",
-    "muted": "#A8ADB6",
-    "accent": "#4C9DF5",
-    "accent_text": "#10141A",   # dark ON the light accent, not white: see _LIGHT
-    "border": "#3A3D44",
-    "selection": "#2F5D96",
-    "selection_text": "#FFFFFF",
+    "bg": "#140D09",
+    "surface": "#1E140E",
+    "field": "#281A12",
+    "text": "#F6EEE8",
+    "muted": "#C9AD96",
+    "accent": "#FF7A29",
+    "accent_text": "#120A06",   # dark ON the light accent, not white: see _LIGHT
+    "border": "#4A2E1E",
+    "selection": "#8A3608",
+    "selection_text": "#FFF8F2",
     "ok": "#7EE0A0",
-    "warn": "#F0B23C",
+    "warn": "#FFC400",
     "error": "#FF8A80",
 }
 

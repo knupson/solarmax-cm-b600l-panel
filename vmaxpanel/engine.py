@@ -37,6 +37,7 @@ class Engine:
         self._renderer = None
         self._history = History(config.history_len)
         self._sample = {}
+        self._last_frame = None
         # None, not 0.0: it distinguishes "never sampled yet" from "sampled at
         # instant 0.0". If the truthiness of self._sample were used for that (as
         # an earlier version of this loop did), a registry returning {} -- no
@@ -53,6 +54,12 @@ class Engine:
 
     def stop(self):
         self._stop = True
+
+    def last_sample(self) -> dict:
+        return dict(self._sample)
+
+    def last_frame(self):
+        return self._last_frame
 
     def state(self) -> dict:
         layout = self.store.current
@@ -77,6 +84,7 @@ class Engine:
             # stalled; with reconnects > 0 it means the transport failed.
             "reconnects": self.stats["reconnects"],
             "last_error": self._last_error,
+            "sample": dict(self._sample),
         }
 
     def _sin_datos(self, layout) -> dict:
@@ -236,6 +244,7 @@ class Engine:
         self._refresh_sample()
         layout = self.store.current
         img = self._renderer.frame(self._sample, self._history.series())
+        self._last_frame = img
         rotate = layout.panel.rotate
         problem = self._rotation_problem(rotate)
         if problem is not None:

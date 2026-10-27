@@ -1,491 +1,528 @@
-"""Genera vmaxpanel/profiles/apex.json: el perfil "gamer" con todo.
+"""Genera vmaxpanel/profiles/apex.json y vmaxpanel/profiles/apex-es.json.
 
-Se genera con un script y no a mano porque son ~120 widgets y la mitad son
-repeticiones por instancia (6 nucleos, 4 volumenes, 3 SSD). Editarlos a mano
-garantiza inconsistencias de 1 px; generarlos garantiza la grilla.
+Embers fue el primer intento: funciona, pero los seis arcos para los núcleos
+ocupan un tercio del panel para mostrar dos números cada uno, la GPU no dice
+ni a qué reloj va ni cuánto consume ni dónde está el hotspot, la RAM es una
+sola línea al pie y los discos muestran gigas libres sin barra.
 
-    python research/make_profile_apex.py
+Apex aprovecha los 1480 px verticales: todo apilado, barras horizontales a
+todo el ancho (288 px útiles sobre 320), números grandes con unidad pegada y
+cada componente con su bloque propio.
 
-DIRECCION DE DISENO
--------------------
-El panel es un instrumento, no una tarjeta de dashboard. Tres decisiones que
-salen de medir, no de gusto:
-
-1. **Riel derecho.** Bahnschrift (DIN 1451, la de las senales alemanas) NO tiene
-   digitos tabulares: el "1" mide 84 px y el resto 128-136, asi que un
-   porcentaje en vivo saltaria al pasar de 11% a 47%. Alineado a la derecha el
-   borde queda fijo y el numero crece hacia la izquierda, que es como lo hace un
-   instrumento de verdad. Todos los valores grandes aterrizan en x=296.
-
-2. **El color es estado, no decoracion.** En este motor solo los widgets `text`
-   tienen reglas de color, asi que la geometria (barras, trazas, hairlines) es
-   monocroma y son los NUMEROS los que se ponen ambar y rojo. Un panel que se
-   mira de reojo: si no hay nada naranja, no hay nada que mirar.
-
-3. **Trazas, no solo instantaneas.** El widget `graph` guarda 320 muestras y el
-   perfil anterior no usaba ninguna. Ver el pico que acaba de pasar es mas util
-   que el numero de este segundo, y es lo que hace que el panel se lea como un
-   registrador de tira continua en vez de cinco tarjetas apiladas.
-
-La firma es el **canal izquierdo**: una hairline vertical de 1480 px con marcas
-cada 40, como el borde del papel de un registrador. Es lo que hace que las siete
-secciones se lean como UN instrumento y no como una pila de bloques.
+Estilo: industrial cálido (negro obsidiana, cobre/ocre y naranja brasa) —
+inspirado en la estética de hardware gaming y en los instrumentos de cabina:
+fondo en gradiente vertical cobre-obsidiana, tarjetas oscuras con borde de
+cobre bruñido y filo superior naranja (#FF4D00), jerarquía por tamaño antes
+que por color, y el color reservado para "qué tan caliente/cargado está".
 """
 import json
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from vmaxpanel.layout import loader, schema                          # noqa: E402
-
-DESTINO = Path(__file__).resolve().parent.parent / "vmaxpanel/profiles/apex.json"
+W, H = 320, 1480
+M = 16                      # margen lateral
+UW = W - 2 * M              # 288 px de ancho útil
 
 # --- paleta ---
-#
-# Naranja #FF4D00 pedido por el usuario. Cambiar el acento obligo a rearmar la
-# escala de alarma: la regla del perfil es "el color es estado", y con el acento
-# ya en naranja un ambar de atencion queda indistinguible del acento. La escalada
-# pasa a leerse como metal calentandose -- blanco calido en calma, naranja cuando
-# hay que mirar, ambar brillante cuando urge -- que ademas es la unica direccion
-# donde los tres pasos se distinguen entre si sin salirse de la familia.
-#
-# Los grises tambien son calidos: un naranja sobre grises azulados se ve pegado
-# encima en vez de formar parte de la misma imagen.
-NARANJA = "#FF4D00"     # el acento: trazas, barras, hairline de seccion
-BASE = "#0A0705"        # fondo, casi negro con tinte calido
-BANDA = "#150F0B"       # bandas de seccion
-LINEA = "#2A1D16"       # hairlines
-LABEL = "#9A8578"       # rotulos, gris calido
-VALOR = "#F6EEE8"       # numeros en calma, blanco calido
-TENUE = "#7A6558"       # datos de contexto
-PISTA = "#33190C"       # track de las barras: el acento apagado
-AMBAR = "#FFC400"       # alarma: mas caliente que el acento, no otro color
-ROJO = AMBAR            # se conserva el nombre para no tocar los umbrales
+# Escala térmica en cuatro pasos: metal calentándose — blanco cálido en calma,
+# ámbar/ocre cuando empieza a trabajar, naranja brasa cuando exige atención y
+# rojo incandescente cuando urge.
+FONDO_STOPS = [
+    {"at": 0.0, "color": "#2E1D14"},
+    {"at": 0.5, "color": "#22150E"},
+    {"at": 1.0, "color": "#140C08"},
+]
+BANDA = "#150F0B"           # tarjeta sobre el fondo: obsidiana cálida
+BORDE_BANDA = "#382316"     # marco de 1 px cobre viejo en cada tarjeta
+PISTA = "#33190C"           # surco de barras: cobre oscuro
+PISTA_TRAZA = "#26130A"     # fondo de gráficas de red
+BORDE_TRAZA = "#4A2816"     # marco de 1 px de las gráficas de red
+DIVISOR = "#2E1E15"         # línea interna entre subsecciones
 
-# --- grilla ---
-#
-# El canal izquierdo con marcas cada 40 px -- la "firma" de la primera version --
-# se fue. Pretendia ser el borde del papel de un registrador de tira, pero esas
-# marcas NO CODIFICAN NADA: no senalan valores ni tiempos, eran decoracion, y el
-# usuario razonablemente pregunto que eran. Duplicarlas del otro lado para hacerlo
-# simetrico habria sido duplicar algo que no significa nada. Queda un marco de
-# 1 px a cada lado, que si es simetrico y no pretende decir nada.
-ANCHO, ALTO = 320, 1480
-MARCO = 6               # las dos hairlines de borde, simetricas
-IZQ = 20                # donde arranca el contenido
-RIEL = 300              # donde aterrizan los valores alineados a la derecha
-CENTRO = ANCHO // 2     # para lo que va centrado en el panel, como el reloj
-ANCHO_UTIL = RIEL - IZQ
+TEXTO = "#F6EEE8"           # blanco cálido: lecturas en calma
+GRIS = "#9A8578"            # etiquetas: arena/cobre apagado
+APAGADO = "#7A6558"         # unidades secundarias y totales
+
+ACENTO = "#FF4D00"          # naranja intenso: barras, filos y cabeceras
+ACENTO_ALT = "#FFC400"      # ámbar/cobre: subida de red y escalón templado
+ADVERTENCIA = "#FF4D00"     # naranja brasa: carga/temperatura alta
+CRITICO = "#FF1E00"         # rojo brasa: umbral crítico
+
+# Importante: color_for() evalúa las reglas en orden y devuelve la primera que
+# coincide, por lo que los umbrales van de MAYOR a MENOR.
+REGLAS_TEMP = [
+    {"when": "> 85", "color": CRITICO},
+    {"when": "> 75", "color": ADVERTENCIA},
+    {"when": "> 62", "color": ACENTO_ALT},
+]
+REGLAS_HOTSPOT = [
+    {"when": "> 95", "color": CRITICO},
+    {"when": "> 85", "color": ADVERTENCIA},
+    {"when": "> 72", "color": ACENTO_ALT},
+]
+REGLAS_CARGA = [
+    {"when": "> 90", "color": CRITICO},
+    {"when": "> 75", "color": ADVERTENCIA},
+    {"when": "> 55", "color": ACENTO_ALT},
+]
+REGLAS_CAPACIDAD = [
+    {"when": "> 92", "color": CRITICO},
+    {"when": "> 85", "color": ADVERTENCIA},
+    {"when": "> 75", "color": ACENTO_ALT},
+]
+REGLAS_DISCO_TEMP = [
+    {"when": "> 65", "color": CRITICO},
+    {"when": "> 55", "color": ADVERTENCIA},
+    {"when": "> 48", "color": ACENTO_ALT},
+]
+REGLAS_MB_TEMP = [
+    {"when": "> 75", "color": CRITICO},
+    {"when": "> 65", "color": ADVERTENCIA},
+    {"when": "> 55", "color": ACENTO_ALT},
+]
+
+# Franklin Gothic Medium Cond viene con Office; la cadena de fallbacks asegura
+# que en máquinas sin Office caiga a Bahnschrift SemiCondensed / Arial Narrow.
+FALLBACKS_COND = [
+    "Bahnschrift SemiCondensed",
+    "Bahnschrift Condensed",
+    "Bahnschrift",
+    "Arial Narrow",
+    "Segoe UI",
+    "Consolas",
+]
 
 FUENTES = {
-    # DIN para los numeros grandes: instrumentacion, no dashboard.
-    "hero": {"family": "Bahnschrift", "size": 66},
-    "big": {"family": "Bahnschrift", "size": 46},
-    "mid": {"family": "Bahnschrift", "size": 30},
-    # Condensada tabular para los datos densos: entra mas y las columnas no
-    # bailan al cambiar de digito.
-    "dato": {"family": "Franklin Gothic Medium Cond", "size": 21},
-    "dato-s": {"family": "Franklin Gothic Medium Cond", "size": 17},
-    # Rotulos: la misma familia en Demi, para que sean del mismo mundo.
-    "rotulo": {"family": "Franklin Gothic Demi Cond", "size": 16},
-    "eyebrow": {"family": "Franklin Gothic Demi Cond", "size": 22},
-    "micro": {"family": "Franklin Gothic Medium Cond", "size": 14},
+    "hero":  {"family": "Franklin Gothic Medium Cond", "size": 74, "bold": False, "fallbacks": FALLBACKS_COND},
+    "big":   {"family": "Franklin Gothic Medium Cond", "size": 60, "bold": False, "fallbacks": FALLBACKS_COND},
+    "mid":   {"family": "Franklin Gothic Medium Cond", "size": 30, "bold": False, "fallbacks": FALLBACKS_COND},
+    "num":   {"family": "Franklin Gothic Medium Cond", "size": 22, "bold": False, "fallbacks": FALLBACKS_COND},
+    "stat":  {"family": "Franklin Gothic Medium Cond", "size": 19, "bold": False, "fallbacks": FALLBACKS_COND},
+    "small": {"family": "Franklin Gothic Medium Cond", "size": 16, "bold": False, "fallbacks": FALLBACKS_COND},
+    "tiny":  {"family": "Franklin Gothic Medium Cond", "size": 14, "bold": False, "fallbacks": FALLBACKS_COND},
 }
 
-widgets = []
-
-
-def w(**kw):
-    widgets.append(kw)
-
-
-def rect(id, x, y, ancho, alto, fill=LINEA, **kw):
-    w(id=id, type="rect", x=x, y=y, w=ancho, h=alto, fill=fill, **kw)
-
-
-def rotulo(id, texto, x, y, font="rotulo", color=LABEL, align="left"):
-    w(id=id, type="label", text=texto, x=x, y=y, font=font, color=color,
-      align=align)
-
-
-def valor(id, metric, x, y, fmt, font="dato", color=VALOR, align="right",
-          rules=None, humanize=None):
-    d = dict(id=id, type="text", metric=metric, x=x, y=y, font=font,
-             color=color, format=fmt, align=align)
-    if rules:
-        d["rules"] = rules
-    if humanize:
-        d["humanize"] = humanize
-    w(**d)
-
-
-def barra(id, metric, x, y, ancho, alto, fill=NARANJA, **kw):
-    w(id=id, type="bar", metric=metric, x=x, y=y, w=ancho, h=alto,
-      radius=0, fill=fill, track=PISTA, **kw)
-
-
-def traza(id, metric, x, y, ancho, alto, color=NARANJA, samples=240,
-          track=None, **kw):
-    # `track` explicito: sin el, GraphWidget cae a su default "#242834", un gris
-    # AZULADO. Con el resto de la paleta en calido, los cuatro fondos de traza
-    # quedaban frios y se veian pegados de otra imagen.
-    w(id=id, type="graph", metric=metric, x=x, y=y, w=ancho, h=alto,
-      color=color, samples=samples, track=track or PISTA, **kw)
-
-
-def fans_que_giran(limite=4):
-    """Los conectores de ventilador con una lectura real, leyendo la maquina.
-
-    No se adivina: se levanta el registry una vez y se mira que fan devuelve algo
-    distinto de cero. Un conector libre reporta 0, y cuatro columnas con tres
-    ceros no informan nada -- dicen que sobran conectores, que no es un dato de
-    monitoreo.
-
-    Si no hay sidecar (otra maquina, sin los DLL, sin permisos) se cae al fan 1,
-    que es CPU_FAN en las placas Gigabyte: es la suposicion menos mala y el
-    perfil sigue validando.
-    """
-    try:
-        from vmaxpanel.providers.setup import build_registry
-        reg, cliente = build_registry(warmup=30.0)
-        try:
-            muestra = reg.read()
-        finally:
-            reg.close()
-            if cliente is not None:
-                cliente.close()
-    except Exception as e:
-        print(f"  aviso: no se pudieron leer los ventiladores ({e}); se asume el 1")
-        return [1]
-    activos = [n for n in range(1, limite + 1)
-               if isinstance(muestra.get(f"fan.{n}.rpm"), (int, float))
-               and muestra[f"fan.{n}.rpm"] > 0]
-    print(f"  ventiladores con lectura: {activos or 'ninguno'}")
-    return activos
-
-
-FANS_ACTIVOS = fans_que_giran()
-
-# Umbrales: el mismo criterio en todo el panel, asi que se declaran una vez.
-CALIENTE = [{"when": "> 80", "color": NARANJA}, {"when": "> 90", "color": AMBAR}]
-CARGADO = [{"when": "> 85", "color": NARANJA}, {"when": "> 95", "color": AMBAR}]
-LLENO = [{"when": "> 85", "color": NARANJA}, {"when": "> 95", "color": AMBAR}]
-
-
-# Cursor de altura. Las secciones se apilan y cada una declara cuanto contenido
-# tiene, en vez de llevar una y fija: con coordenadas a mano la primera vez que
-# se acorta una seccion queda un hueco muerto y la de abajo no se entera.
-CURSOR = [140]          # debajo del reloj y su fila de leyendas
-SEPARACION = 14         # 12 dejaba las secciones respirando apenas
-
-
-def seccion(nombre, texto, alto_contenido, sufijo=None, sufijo_metric=None,
-            fmt_sufijo="{}"):
-    """Banda + eyebrow + hairline. Devuelve la y del primer contenido."""
-    y = CURSOR[0]
-    alto = alto_contenido + 34
-    rect(f"{nombre}-banda", MARCO + 2, y, ANCHO - 2 * (MARCO + 2), alto,
-         fill=BANDA)
-    rect(f"{nombre}-linea", MARCO + 2, y, ANCHO - 2 * (MARCO + 2), 1, fill=NARANJA)
-    rotulo(f"{nombre}-eyebrow", texto, IZQ, y + 8, font="eyebrow", color=VALOR)
-    if sufijo_metric:
-        valor(f"{nombre}-sufijo", sufijo_metric, RIEL, y + 12, fmt_sufijo,
-              font="micro", color=TENUE)
-    elif sufijo:
-        rotulo(f"{nombre}-sufijo", sufijo, RIEL, y + 12, font="micro",
-               color=TENUE, align="right")
-    CURSOR[0] = y + alto + SEPARACION
-    return y + 34
-
-
-def fila_datos(prefijo, y, columnas, alto_fila=46):
-    """Una fila de pares rotulo/valor, cada par CENTRADO en su columna.
-
-    Centrado y no alineado a la izquierda: con columnas de 90 px y valores de
-    40, alinear a la izquierda deja todo el peso contra el borde izquierdo de
-    cada celda y un hueco a la derecha, asi que la fila se lee corrida en vez de
-    compuesta. Centrado, la columna existe visualmente aunque no se dibuje
-    ninguna linea.
-    """
-    n = len(columnas)
-    paso = ANCHO_UTIL // n
-    for i, col in enumerate(columnas):
-        centro = IZQ + i * paso + paso // 2
-        if col.get("rotulo_metric"):
-            # El rotulo tambien sale de una metrica: la columna se nombra sola
-            # con lo que hay en ESTA maquina. Es lo que necesitan las temperaturas
-            # de SSD, donde un "SSD 1" escrito a mano nombra la posicion en la
-            # enumeracion de LibreHardwareMonitor y no la unidad.
-            valor(f"{prefijo}-r{i}", col["rotulo_metric"], centro, y, "{}",
-                  font="micro", color=LABEL, align="center")
-        else:
-            rotulo(f"{prefijo}-r{i}", col["rotulo"], centro, y, font="micro",
-                   color=LABEL, align="center")
-        if col.get("metric"):
-            valor(f"{prefijo}-v{i}", col["metric"], centro, y + 16, col["fmt"],
-                  font=col.get("font", "dato"), align="center",
-                  rules=col.get("rules"), humanize=col.get("humanize"))
-        else:
-            rotulo(f"{prefijo}-v{i}", col["texto"], centro, y + 16,
-                   font=col.get("font", "dato"), color=VALOR, align="center")
-    return y + alto_fila
-
-
-# ==========================================================================
-# El canal izquierdo: la firma. Hairline continua de 1480 px con marcas cada
-# 40, como el borde del papel de un registrador de tira. Es lo que une las
-# siete secciones en un solo instrumento.
-# ==========================================================================
-rect("marco-izq", MARCO, 0, 1, ALTO, fill=LINEA)
-rect("marco-der", ANCHO - 1 - MARCO, 0, 1, ALTO, fill=LINEA)
-
-# ==========================================================================
-# HEADER
-# ==========================================================================
-# El reloj manda y las dos leyendas van debajo, centradas en su mitad. La version
-# anterior las apilaba contra el margen izquierdo con el contador de procesos al
-# lado, a media altura: esa columna suelta no se alineaba con nada y se leia como
-# un pegote debajo del reloj. El contador de procesos se fue a SISTEMA, que es
-# donde vive el resto de los datos del equipo.
-# El reloj CENTRADO en el panel y no contra el riel derecho. El riel existe para
-# que los valores en vivo no bailen al cambiar de digito (Bahnschrift no es
-# tabular), pero la hora es lo primero que se mira y no compite con nada a su
-# lado: ahi manda la simetria, no la grilla de datos.
-valor("hora", "clock.time_hms", CENTRO, 18, "{}", font="hero", color=VALOR,
-      align="center")
-fila_datos("head", 84, [
-    {"rotulo": "FECHA", "metric": "clock.date", "fmt": "{}", "font": "dato-s"},
-    {"rotulo": "ENCENDIDA", "metric": "sys.uptime", "fmt": "{}",
-     "font": "dato-s", "humanize": "duration"},
-])
-
-# ==========================================================================
-# CPU
-# ==========================================================================
-# Las alturas salen de lo que dibuja cada fila -- 46 px una fila de datos, 18 un
-# nucleo -- y no de estimarlas a ojo: al subir el interlineado, las alturas viejas
-# dejaron la ultima fila cortada por la banda de la seccion siguiente.
-y = seccion("cpu", "CPU", 356, sufijo_metric="cpu.name_short")
-# El numero se lleva su propia fila y la traza todo el ancho. Superpuestos, las
-# lineas de la traza cruzaban los digitos y ninguno de los dos se leia: la traza
-# es lo distintivo de este perfil, asi que gana el ancho completo.
-valor("cpu-load", "cpu.load", RIEL, y - 6, "{:.0f}%", font="hero", color=VALOR,
-      rules=CARGADO)
-barra("cpu-bar", "cpu.load", IZQ, y + 62, ANCHO_UTIL, 9)
-traza("cpu-traza", "cpu.load", IZQ, y + 78, ANCHO_UTIL, 46)
-y2 = fila_datos("cpu-f1", y + 134, [
-    {"rotulo": "TEMP", "metric": "cpu.temp", "fmt": "{:.0f}°", "rules": CALIENTE},
-    {"rotulo": "CLOCK", "metric": "cpu.clock", "fmt": "{:.0f}"},
-    {"rotulo": "POWER", "metric": "cpu.power", "fmt": "{:.0f}W"},
-])
-y2 = fila_datos("cpu-f2", y2, [
-    {"rotulo": "VCORE", "metric": "cpu.vcore", "fmt": "{:.2f}V"},
-    {"rotulo": "VRM", "metric": "cpu.vrm_temp", "fmt": "{:.0f}°",
-     "rules": CALIENTE},
-    {"rotulo": "FAN", "metric": "cpu.fan", "fmt": "{:.0f}"},
-])
-# La escalera por nucleo: 6 filas de barra + temperatura. Es el dato que ningun
-# panel del vendor podia mostrar y el que dice de verdad como esta el CPU.
-rotulo("core-r", "CARGA Y TEMPERATURA POR NÚCLEO", IZQ, y2 - 4, font="micro")
-yc = y2 + 16
-for n in range(1, 7):
-    # 18 px por fila en vez de 15: seis filas apretadas a 15 con texto de 17
-    # dejaban los numeros tocandose entre renglones.
-    fy = yc + (n - 1) * 18
-    rotulo(f"core-{n}-n", str(n), IZQ, fy, font="micro", color=TENUE)
-    barra(f"core-{n}-bar", f"core.{n}.load", IZQ + 16, fy + 4, 194, 7)
-    valor(f"core-{n}-t", f"core.{n}.temp", RIEL, fy - 1, "{:.0f}°",
-          font="dato-s", rules=CALIENTE)
-# La frecuencia por nucleo estuvo y se fue: seis numeros de cuatro digitos en una
-# fila es ruido, y el clock que importa ya esta arriba en CLOCK. La escalera de
-# carga + temperatura es lo que dice algo de un nucleo; su frecuencia individual
-# solo importa si estas depurando el boost, y para eso no se mira un panel.
-
-# ==========================================================================
-# GPU
-# ==========================================================================
-y = seccion("gpu", "GPU", 228, sufijo_metric="gpu.name")
-valor("gpu-load", "gpu.load", RIEL, y - 6, "{:.0f}%", font="hero", color=VALOR,
-      rules=CARGADO)
-barra("gpu-bar", "gpu.load", IZQ, y + 62, ANCHO_UTIL, 9)
-traza("gpu-traza", "gpu.load", IZQ, y + 78, ANCHO_UTIL, 46)
-y2 = fila_datos("gpu-f1", y + 134, [
-    {"rotulo": "TEMP", "metric": "gpu.temp", "fmt": "{:.0f}°", "rules": CALIENTE},
-    {"rotulo": "HOTSPOT", "metric": "gpu.hotspot", "fmt": "{:.0f}°",
-     "rules": [{"when": "> 95", "color": NARANJA}, {"when": "> 105", "color": AMBAR}]},
-    {"rotulo": "CLOCK", "metric": "gpu.clock", "fmt": "{:.0f}"},
-])
-fila_datos("gpu-f2", y2, [
-    {"rotulo": "POWER", "metric": "gpu.power", "fmt": "{:.0f}W"},
-    {"rotulo": "VRAM", "metric": "gpu.vram", "fmt": "{:.0f}%", "rules": LLENO},
-    {"rotulo": "FAN", "metric": "gpu.fan", "fmt": "{:.0f}"},
-])
-
-# ==========================================================================
-# MEMORIA
-# ==========================================================================
-y = seccion("ram", "MEMORIA", 94, sufijo_metric="mem.speed",
-            fmt_sufijo="{:.0f} MT/s")
-barra("ram-bar", "mem.load", IZQ, y + 40, ANCHO_UTIL, 9)
-valor("ram-load", "mem.load", RIEL, y - 8, "{:.0f}%", font="big", color=VALOR,
-      rules=LLENO)
-fila_datos("ram-f1", y + 56, [
-    {"rotulo": "EN USO", "metric": "mem.used", "fmt": "{:.1f} GiB"},
-    {"rotulo": "TOTAL", "metric": "mem.total", "fmt": "{:.0f} GiB"},
-])
-
-# ==========================================================================
-# ALMACENAMIENTO: una fila por volumen, con su nombre real
-# ==========================================================================
-# G: es Google Drive: un disco virtual, no hardware de la maquina, y su ocupacion
-# no dice nada sobre el equipo. Solo los discos fisicos.
-VOLS = [("C", "SISTEMA"), ("D", "JUEGOS"), ("E", "DATOS")]
-y = seccion("disk", "ALMACENAMIENTO", 160)
-for i, (letra, nombre) in enumerate(VOLS):
-    fy = y + i * 38
-    rotulo(f"vol-{letra}-l", f"{letra}:", IZQ, fy, font="rotulo", color=VALOR)
-    rotulo(f"vol-{letra}-n", nombre, IZQ + 28, fy + 2, font="micro")
-    # "usado / total" y no "libres": un numero solo no dice si 270 GiB es medio
-    # disco o el 5%. Son dos widgets porque cada uno muestra UNA metrica, y el
-    # slash va DENTRO del formato del total -- no como un widget aparte con x
-    # fijo, que fue el primer intento y se solapaba con los dos numeros.
-    # Anclados los dos a la derecha, el par se lee como una sola cosa.
-    valor(f"vol-{letra}-usado", f"vol.{letra}.used", RIEL - 76, fy - 2,
-          "{:.0f}", font="dato-s")
-    valor(f"vol-{letra}-total", f"vol.{letra}.total", RIEL, fy - 2,
-          "/ {:.0f} GiB", font="dato-s", color=TENUE)
-    barra(f"vol-{letra}-bar", f"vol.{letra}.load", IZQ, fy + 21, ANCHO_UTIL, 6)
-# Las temperaturas, centradas en tres columnas. Sueltas y alineadas a la
-# izquierda cada 70 px no se correspondian con nada de arriba y se leian como
-# tres numeros tirados.
-TEMP_SSD = [{"when": "> 60", "color": NARANJA}, {"when": "> 70", "color": AMBAR}]
-fila_datos("ssd", y + len(VOLS) * 38 + 8, [
-    {"rotulo_metric": f"disk.name.{n}", "metric": f"disk.temp.{n}",
-     "fmt": "{:.0f}°", "font": "dato-s", "rules": TEMP_SSD} for n in range(3)])
-
-# ==========================================================================
-# RED: dos trazas, porque lo que importa es el pico, no el instante
-# ==========================================================================
-y = seccion("net", "RED", 124, sufijo="ETHERNET")
-# max explicito: net.down/up declaran max=None porque una tasa no tiene techo
-# natural, y sin techo el graph no puede escalar y no dibuja NADA. El techo de la
-# traza es una decision de lectura, no del sensor: 10 MB/s de bajada y 2 de
-# subida es el rango donde vive el trafico de esta maquina.
-TECHO_DOWN, TECHO_UP = 10_000_000, 2_000_000
-# Las trazas miden 26 px y no 36, y arrancan 8 px mas abajo: un pico llegaba al
-# tope del grafico y tocaba los descendentes del "1.2 MB/s" de arriba. Un grafico
-# que se mete en el numero que explica es peor que un grafico mas chico.
-rotulo("net-d-r", "BAJADA", IZQ, y, font="micro")
-traza("net-d-traza", "net.ethernet.down", IZQ, y + 26, ANCHO_UTIL, 26,
-      samples=180, max=TECHO_DOWN)
-valor("net-d", "net.ethernet.down", RIEL, y - 6, "{}", font="mid", color=NARANJA,
-      humanize="rate")
-rotulo("net-u-r", "SUBIDA", IZQ, y + 62, font="micro")
-traza("net-u-traza", "net.ethernet.up", IZQ, y + 88, ANCHO_UTIL, 26,
-      samples=180, max=TECHO_UP)
-valor("net-u", "net.ethernet.up", RIEL, y + 56, "{}", font="mid", color=NARANJA,
-      humanize="rate")
-
-# ==========================================================================
-# PLACA
-# ==========================================================================
-y = seccion("mb", "SISTEMA", 90, sufijo="B760M D3HP")
-# Los ventiladores VACIOS no entran. Cuatro columnas con tres ceros no informan
-# nada: dicen que hay conectores libres, que no es un dato de monitoreo. Cuales
-# giran no se adivina, se lee de la maquina al generar (ver FANS_ACTIVOS).
-# Que es cada mb.temp.N en ESTA placa (B760M D3HP, SuperIO ITE IT8689E). El
-# mapeo es por MODELO DE PLACA, no por chip: cual punto fisico va a cada una de
-# las 6 entradas del ITE lo decide el ruteo, asi que esto no vale en otra placa.
-# LibreHardwareMonitor no conoce esta placa -- las sirve como "Temperature #N"--
-# y GSA1 no expone rotulos, asi que los nombres se establecieron midiendo:
-#
-#   mb.temp.0  Sistema1   ambiente; plano bajo CPU, +2 con el gabinete caliente
-#   mb.temp.1  PCH        el mas caliente en reposo (39); unico valor distinto
-#   mb.temp.2  CPU        sigue al package (32->58) y cae al cortar la carga
-#   mb.temp.3  PCIEX16    insensible al CPU, +4 con la GPU a 160 W sostenidos
-#   mb.temp.4  VRM MOS    sube lento y decae lento con la potencia del CPU
-#   mb.temp.5  Sistema2   ambiente, igual que el 0
-#
-# Los 4 identificados por comportamiento coinciden con los nombres de HWiNFO,
-# que es una fuente independiente. Antes esta fila decia PLACA/VRM sobre las
-# temp.0 y temp.1: lo de "VRM" era falso -- el VRM real es la temp.4.
-# El rotulo sale de mb.temp.name.N, no escrito a mano: cada maquina nombra estas
-# columnas con lo que reporte SU placa. Lo escrito a mano seria falso en cualquier
-# otro equipo -- que es como esta fila llego a decir "VRM" sobre la temp.1.
-columnas = [
-    {"rotulo_metric": "mb.temp.name.3", "metric": "mb.temp.3", "fmt": "{:.0f}°",
-     "rules": CALIENTE},
-    {"rotulo_metric": "mb.temp.name.1", "metric": "mb.temp.1", "fmt": "{:.0f}°",
-     "rules": CALIENTE},
-]
-columnas += [{"rotulo": f"FAN {n}", "metric": f"fan.{n}.rpm", "fmt": "{:.0f}"}
-             for n in FANS_ACTIVOS]
-columnas.append({"rotulo": "PROCESOS", "metric": "sys.procs", "fmt": "{:.0f}"})
-fila_datos("sys-f1", y, columnas[:3])
-if len(columnas) > 3:
-    fila_datos("sys-f2", y + 48, columnas[3:])
-# Cierre: la misma hairline cyan del tope de cada seccion, para cerrar la pila.
-rect("cierre", MARCO + 2, min(ALTO - 8, CURSOR[0] - SEPARACION),
-     ANCHO - 2 * (MARCO + 2), 1, fill=LINEA)
-
-PERFIL = {
-    "version": 1,
-    "name": "Apex",
-    "designed_for": {"width": ANCHO, "height": ALTO},
-    "panel": {"rotate": 180, "brightness": 100, "fps": 30, "jpeg_quality": 88},
-    "fonts": FUENTES,
-    # Fondo animado: una BANDA que barre, no un degradado que se desliza.
-    #
-    # Dos intentos fallaron y el segundo se midio: a 6 y despues a 14 px/s con un
-    # gradiente suave, el fondo SI animaba -- los pixeles cambiaban -- pero el
-    # delta era de 1 nivel de color a los 0,5 s y el ciclo completo tardaba 211
-    # segundos. Invisible. El problema no era solo la velocidad: un degradado
-    # suave desplazandose cambia cada pixel en 1-2 niveles, asi que nunca se ve
-    # "pasar" nada.
-    #
-    # Lo que se ve moverse es un BORDE, no un degradado. Y van DOS bandas, no
-    # una: con una sola, a 150 px/s sobre una tira de 2960, el panel quedaba
-    # oscuro 13 de cada 20 segundos y mirar en el momento equivocado era volver a
-    # no ver nada. Con dos siempre hay una cruzando.
-    #
-    # Para bajarle el volumen: `speed` mas chico y el pico (#6B2408) mas cerca
-    # del fondo. Los dos se editan en la pestana Fondo del editor, sin regenerar.
-    "background": {"type": "procedural", "name": "scroll", "speed": 150,
-                   "angle": 90,
-                   "stops": [{"at": 0.0, "color": BASE},
-                             {"at": 0.16, "color": BASE},
-                             {"at": 0.20, "color": "#2A1206"},
-                             {"at": 0.24, "color": "#6B2408"},
-                             {"at": 0.28, "color": "#2A1206"},
-                             {"at": 0.32, "color": BASE},
-                             {"at": 0.66, "color": BASE},
-                             {"at": 0.70, "color": "#2A1206"},
-                             {"at": 0.74, "color": "#6B2408"},
-                             {"at": 0.78, "color": "#2A1206"},
-                             {"at": 0.82, "color": BASE},
-                             {"at": 1.0, "color": BASE}]},
-    "widgets": widgets,
+TEXTOS = {
+    "en": {
+        "name": "Apex",
+        "date": "DATE",
+        "uptime": "UPTIME",
+        "clock": "CLOCK",
+        "power": "POWER",
+        "vcore": "VCORE",
+        "fan": "FAN",
+        "cores_hdr": "PER-CORE LOAD & TEMP",
+        "hotspot": "HOTSPOT",
+        "mem_hdr": "MEMORY",
+        "in_use": "IN USE",
+        "installed_fmt": "/ {:.0f} GB INSTALLED",
+        "storage_hdr": "STORAGE",
+        "vol_c": "C: SYSTEM",
+        "vol_d": "D: GAMES",
+        "vol_e": "E: DATA",
+        "free_fmt": "{:.0f} GB FREE",
+        "drive_temps_hdr": "DRIVE TEMPERATURES",
+        "net_hdr": "NETWORK",
+        "session": "SESSION",
+        "down": "DOWNLOAD",
+        "up": "UPLOAD",
+        "sys_hdr": "SYSTEM",
+        "processes": "PROCESSES",
+    },
+    "es": {
+        "name": "Apex (castellano)",
+        "date": "FECHA",
+        "uptime": "ENCENDIDA",
+        "clock": "RELOJ",
+        "power": "CONSUMO",
+        "vcore": "VCORE",
+        "fan": "VENT.",
+        "cores_hdr": "CARGA Y TEMPERATURA POR NÚCLEO",
+        "hotspot": "HOTSPOT",
+        "mem_hdr": "MEMORIA",
+        "in_use": "EN USO",
+        "installed_fmt": "/ {:.0f} GB INSTALADOS",
+        "storage_hdr": "ALMACENAMIENTO",
+        "vol_c": "C: SISTEMA",
+        "vol_d": "D: JUEGOS",
+        "vol_e": "E: DATOS",
+        "free_fmt": "{:.0f} GB LIBRES",
+        "drive_temps_hdr": "TEMPERATURA DE DISCOS",
+        "net_hdr": "RED",
+        "session": "SESIÓN",
+        "down": "BAJADA",
+        "up": "SUBIDA",
+        "sys_hdr": "SISTEMA",
+        "processes": "PROCESOS",
+    },
 }
+
+
+def build_profile(lang: str) -> dict:
+    t = TEXTOS[lang]
+    widgets: list[dict] = []
+
+    def w(d: dict):
+        widgets.append(d)
+
+    def banda(id_base: str, y: int, h: int, titulo: str | None = None,
+              sufijo_metric: str | None = None, sufijo_fmt: str = "{}"):
+        """Tarjeta oscura con marco de cobre y filo naranja arriba."""
+        w({"id": f"{id_base}-banda", "type": "rect",
+           "x": 8, "y": y, "w": W - 16, "h": h,
+           "fill": BANDA, "stroke": BORDE_BANDA, "stroke_width": 1})
+        w({"id": f"{id_base}-filo", "type": "rect",
+           "x": 8, "y": y, "w": W - 16, "h": 2, "fill": ACENTO})
+        if titulo:
+            w({"id": f"{id_base}-hdr", "type": "label",
+               "x": M, "y": y + 8, "text": titulo,
+               "font": "small", "color": ACENTO})
+        if sufijo_metric:
+            w({"id": f"{id_base}-sub", "type": "text",
+               "x": W - M, "y": y + 10, "metric": sufijo_metric,
+               "font": "tiny", "color": GRIS, "format": sufijo_fmt,
+               "align": "right"})
+
+    def par_dato(id_base: str, x: int, y: int, etiqueta: str, metric: str,
+                 fmt: str, align: str = "left", reglas=None, humanize=None,
+                 font: str = "stat"):
+        """Etiqueta chica arriba + número abajo."""
+        w({"id": f"{id_base}-lbl", "type": "label",
+           "x": x, "y": y, "text": etiqueta,
+           "font": "tiny", "color": GRIS, "align": align})
+        d = {"id": id_base, "type": "text",
+             "x": x, "y": y + 16, "metric": metric,
+             "font": font, "color": TEXTO, "format": fmt, "align": align}
+        if reglas:
+            d["rules"] = reglas
+        if humanize:
+            d["humanize"] = humanize
+        w(d)
+
+    # =========================================================================
+    # 1. RELOJ  (y = 14..126, h = 112)
+    # Mitad interior útil: y = 16..126 (centro en Y + 57 = 71).
+    # Tanto la hora (ink_y = [45..96], centro 70.5) como el bloque derecho de
+    # fecha + uptime (ink_y = [30..108], centro 69.0) quedan centrados en el
+    # mismo eje horizontal de la tarjeta.
+    # =========================================================================
+    Y = 14
+    banda("reloj", Y, 112)
+    w({"id": "hora", "type": "text",
+       "x": M, "y": Y + 13, "metric": "clock.time",
+       "font": "hero", "color": TEXTO, "format": "{}"})
+    w({"id": "fecha-lbl", "type": "label",
+       "x": W - M, "y": Y + 12, "text": t["date"],
+       "font": "tiny", "color": GRIS, "align": "right"})
+    w({"id": "fecha", "type": "text",
+       "x": W - M, "y": Y + 27, "metric": "clock.date",
+       "font": "num", "color": TEXTO, "format": "{}", "align": "right"})
+    w({"id": "up-lbl", "type": "label",
+       "x": W - M, "y": Y + 64, "text": t["uptime"],
+       "font": "tiny", "color": GRIS, "align": "right"})
+    w({"id": "uptime", "type": "text",
+       "x": W - M, "y": Y + 79, "metric": "sys.uptime",
+       "font": "small", "color": GRIS, "format": "{}",
+       "humanize": "duration", "align": "right"})
+
+    # Grilla universal de 4 columnas simétricas sobre los 288 px útiles
+    # (4 celdas de 72 px: centros en x = 52, 124, 196, 268). Todas las filas de
+    # 4 datos del panel (CPU, GPU y SISTEMA) usan exactamente estos 4 ejes con
+    # align="center", de modo que cada etiqueta queda centrada sobre su valor y
+    # las columnas mantienen alineación vertical entre tarjetas.
+    COLS_4 = (52, 124, 196, 268)
+
+    # =========================================================================
+    # 2. CPU  (y = 134..510, h = 376)
+    # =========================================================================
+    Y = 134
+    banda("cpu", Y, 376, "CPU", sufijo_metric="cpu.name_short")
+
+    w({"id": "cpu-temp", "type": "text",
+       "x": M, "y": Y + 28, "metric": "cpu.temp",
+       "font": "big", "color": TEXTO, "format": "{:.0f}°C",
+       "rules": REGLAS_TEMP})
+    w({"id": "cpu-load", "type": "text",
+       "x": W - M, "y": Y + 28, "metric": "cpu.load",
+       "font": "big", "color": TEXTO, "format": "{:.0f}%", "align": "right",
+       "rules": REGLAS_CARGA})
+
+    w({"id": "cpu-barra", "type": "bar",
+       "x": M, "y": Y + 92, "w": UW, "h": 8,
+       "metric": "cpu.load", "fill": ACENTO, "track": PISTA})
+
+    fila_y = Y + 108
+    par_dato("cpu-clk", COLS_4[0], fila_y, t["clock"], "cpu.clock", "{:.0f}MHz",
+             align="center")
+    par_dato("cpu-pwr", COLS_4[1], fila_y, t["power"], "cpu.power", "{:.0f}W",
+             align="center")
+    par_dato("cpu-vc",  COLS_4[2], fila_y, t["vcore"], "cpu.vcore", "{:.2f}V",
+             align="center")
+    par_dato("cpu-fan", COLS_4[3], fila_y, t["fan"],   "cpu.fan",   "{:.0f}RPM",
+             align="center")
+
+    w({"id": "cpu-sep", "type": "rect",
+       "x": M, "y": Y + 152, "w": UW, "h": 1, "fill": DIVISOR})
+    w({"id": "cpu-nucleos-lbl", "type": "label",
+       "x": M, "y": Y + 158, "text": t["cores_hdr"],
+       "font": "tiny", "color": GRIS})
+
+    # En cada fila de núcleo, x = (16, 109, 190, 304) deja exactamente 50 px de
+    # aire entre las 4 columnas (C1 — 50 px — 37% — 50 px — 4090 MHz — 51 px — 45°C).
+    cy0 = Y + 178
+    paso = 32
+    for i in range(1, 7):
+        ry = cy0 + (i - 1) * paso
+        w({"id": f"c{i}-lbl", "type": "label",
+           "x": M, "y": ry, "text": f"C{i}",
+           "font": "small", "color": GRIS})
+        w({"id": f"c{i}-load", "type": "text",
+           "x": 109, "y": ry, "metric": f"core.{i}.load",
+           "font": "small", "color": TEXTO, "format": "{:.0f}%",
+           "align": "right", "rules": REGLAS_CARGA})
+        w({"id": f"c{i}-clk", "type": "text",
+           "x": 190, "y": ry, "metric": f"core.{i}.clock",
+           "font": "small", "color": APAGADO, "format": "{:.0f} MHz",
+           "align": "center"})
+        w({"id": f"c{i}-temp", "type": "text",
+           "x": W - M, "y": ry, "metric": f"core.{i}.temp",
+           "font": "small", "color": TEXTO, "format": "{:.0f}°C",
+           "align": "right", "rules": REGLAS_TEMP})
+        w({"id": f"c{i}-barra", "type": "bar",
+           "x": M, "y": ry + 18, "w": UW, "h": 6,
+           "metric": f"core.{i}.load", "fill": ACENTO, "track": PISTA})
+
+    # =========================================================================
+    # 3. GPU  (y = 518..720, h = 202)
+    # =========================================================================
+    Y = 518
+    banda("gpu", Y, 202, "GPU", sufijo_metric="gpu.name")
+
+    w({"id": "gpu-temp", "type": "text",
+       "x": M, "y": Y + 28, "metric": "gpu.temp",
+       "font": "big", "color": TEXTO, "format": "{:.0f}°C",
+       "rules": REGLAS_TEMP})
+    w({"id": "gpu-load", "type": "text",
+       "x": W - M, "y": Y + 28, "metric": "gpu.load",
+       "font": "big", "color": TEXTO, "format": "{:.0f}%", "align": "right",
+       "rules": REGLAS_CARGA})
+
+    w({"id": "gpu-barra", "type": "bar",
+       "x": M, "y": Y + 92, "w": UW, "h": 8,
+       "metric": "gpu.load", "fill": ACENTO, "track": PISTA})
+
+    fila_y = Y + 108
+    par_dato("gpu-hs",  COLS_4[0], fila_y, t["hotspot"], "gpu.hotspot", "{:.0f}°C",
+             align="center", reglas=REGLAS_HOTSPOT)
+    par_dato("gpu-clk", COLS_4[1], fila_y, t["clock"],   "gpu.clock",   "{:.0f}MHz",
+             align="center")
+    par_dato("gpu-pwr", COLS_4[2], fila_y, t["power"],   "gpu.power",   "{:.0f}W",
+             align="center")
+    par_dato("gpu-fan", COLS_4[3], fila_y, t["fan"],     "gpu.fan",     "{:.0f}RPM",
+             align="center")
+
+    # Fila de VRAM con el mismo criterio que las filas de volumen de disco:
+    # etiqueta small a la izquierda (x=16), detalle tiny centrado en la barra
+    # (x=154/158 -> centro visual exacto en x=160) y porcentaje small a la derecha.
+    vy = Y + 156
+    w({"id": "gpu-vram-lbl", "type": "label",
+       "x": M, "y": vy, "text": "VRAM", "font": "small", "color": TEXTO})
+    w({"id": "gpu-vram-used", "type": "text",
+       "x": 154, "y": vy + 2, "metric": "gpu.vram_used",
+       "font": "tiny", "color": GRIS, "format": "{:.1f} GB", "align": "right"})
+    w({"id": "gpu-vram-tot", "type": "text",
+       "x": 158, "y": vy + 2, "metric": "gpu.vram_total",
+       "font": "tiny", "color": APAGADO, "format": "/ {:.0f} GB", "align": "left"})
+    w({"id": "gpu-vram", "type": "text",
+       "x": W - M, "y": vy, "metric": "gpu.vram",
+       "font": "small", "color": TEXTO, "format": "{:.0f}%", "align": "right",
+       "rules": REGLAS_CAPACIDAD})
+    w({"id": "gpu-vram-barra", "type": "bar",
+       "x": M, "y": vy + 22, "w": UW, "h": 8,
+       "metric": "gpu.vram", "fill": ACENTO, "track": PISTA})
+
+    # =========================================================================
+    # 4. MEMORIA  (y = 728..848, h = 120)
+    # El bloque derecho apila EN USO + 11.7 GB + / 32 GB INSTALADOS con aire
+    # respecto al subtítulo de velocidad (6000 MT/s) y dejando la barra al pie.
+    # =========================================================================
+    Y = 728
+    banda("mem", Y, 120, t["mem_hdr"], sufijo_metric="mem.speed",
+          sufijo_fmt="{:.0f} MT/s")
+
+    w({"id": "mem-load", "type": "text",
+       "x": M, "y": Y + 30, "metric": "mem.load",
+       "font": "big", "color": TEXTO, "format": "{:.0f}%",
+       "rules": REGLAS_CAPACIDAD})
+    w({"id": "mem-used-lbl", "type": "label",
+       "x": W - M, "y": Y + 34, "text": t["in_use"],
+       "font": "tiny", "color": GRIS, "align": "right"})
+    w({"id": "mem-used", "type": "text",
+       "x": W - M, "y": Y + 47, "metric": "mem.used",
+       "font": "mid", "color": TEXTO, "format": "{:.1f} GB",
+       "align": "right"})
+    w({"id": "mem-total", "type": "text",
+       "x": W - M, "y": Y + 76, "metric": "mem.total",
+       "font": "tiny", "color": APAGADO, "format": t["installed_fmt"],
+       "align": "right"})
+    w({"id": "mem-barra", "type": "bar",
+       "x": M, "y": Y + 96, "w": UW, "h": 8,
+       "metric": "mem.load", "fill": ACENTO, "track": PISTA})
+
+    # =========================================================================
+    # 5. ALMACENAMIENTO  (y = 856..1108, h = 252)
+    # =========================================================================
+    Y = 856
+    banda("dsk", Y, 252, t["storage_hdr"])
+
+    vols = [("C", t["vol_c"]), ("D", t["vol_d"]), ("E", t["vol_e"])]
+    vy0 = Y + 34
+    vpaso = 46
+    for idx, (letra, nombre) in enumerate(vols):
+        vy = vy0 + idx * vpaso
+        lid = letra.lower()
+        w({"id": f"vol-{lid}-lbl", "type": "label",
+           "x": M, "y": vy, "text": nombre,
+           "font": "small", "color": TEXTO})
+        w({"id": f"vol-{lid}-free", "type": "text",
+           "x": W // 2, "y": vy + 2, "metric": f"vol.{letra}.free",
+           "font": "tiny", "color": GRIS, "format": t["free_fmt"],
+           "align": "center"})
+        w({"id": f"vol-{lid}-pct", "type": "text",
+           "x": W - M, "y": vy, "metric": f"vol.{letra}.load",
+           "font": "small", "color": TEXTO, "format": "{:.0f}%",
+           "align": "right", "rules": REGLAS_CAPACIDAD})
+        w({"id": f"vol-{lid}-barra", "type": "bar",
+           "x": M, "y": vy + 26, "w": UW, "h": 8,
+           "metric": f"vol.{letra}.load", "fill": ACENTO, "track": PISTA})
+
+    ty0 = Y + 172
+    w({"id": "dsk-sep", "type": "rect",
+       "x": M, "y": ty0, "w": UW, "h": 1, "fill": DIVISOR})
+    w({"id": "dsk-t-lbl", "type": "label",
+       "x": M, "y": ty0 + 6, "text": t["drive_temps_hdr"],
+       "font": "tiny", "color": GRIS})
+
+    # Grilla simétrica de 3 columnas en x = (52, 160, 268), todas con align="center":
+    # - C: (52) y E: (268) comparten exactamente el mismo eje vertical que las
+    #   columnas exteriores de CPU, GPU y SISTEMA (COLS_4[0]=52 y COLS_4[3]=268).
+    # - D: (160) comparte el eje central del panel con los textos libres de disco
+    #   y el uso/total de VRAM.
+    for i, dx in enumerate((COLS_4[0], W // 2, COLS_4[3])):
+        w({"id": f"dsk-{i}-nom", "type": "text",
+           "x": dx, "y": ty0 + 26, "metric": f"disk.name.{i}",
+           "font": "tiny", "color": GRIS, "format": "{}", "align": "center"})
+        w({"id": f"dsk-{i}-temp", "type": "text",
+           "x": dx, "y": ty0 + 42, "metric": f"disk.temp.{i}",
+           "font": "num", "color": TEXTO, "format": "{:.0f}°C",
+           "align": "center", "rules": REGLAS_DISCO_TEMP})
+
+    # =========================================================================
+    # 6. RED  (y = 1116..1374, h = 258)
+    # Izquierda: etiqueta SESIÓN + acumulado (align="left").
+    # Derecha: etiqueta BAJADA/SUBIDA + velocidad en vivo (align="right").
+    # Ambas etiquetas superiores comparten la misma línea (y = Y+30 / Y+138) y
+    # ambos valores comparten exactamente la misma línea base sobre cada gráfica.
+    # =========================================================================
+    Y = 1116
+    banda("net", Y, 258, t["net_hdr"], sufijo_metric="net.name")
+
+    w({"id": "net-d-tot-lbl", "type": "label",
+       "x": M, "y": Y + 30, "text": t["session"],
+       "font": "tiny", "color": GRIS})
+    w({"id": "net-d-tot", "type": "text",
+       "x": M, "y": Y + 52, "metric": "net.down_total",
+       "font": "stat", "color": GRIS, "format": "{}",
+       "humanize": "bytes"})
+    w({"id": "net-d-lbl", "type": "label",
+       "x": W - M, "y": Y + 30, "text": t["down"],
+       "font": "tiny", "color": GRIS, "align": "right"})
+    w({"id": "net-d", "type": "text",
+       "x": W - M, "y": Y + 42, "metric": "net.down",
+       "font": "mid", "color": TEXTO, "format": "{}",
+       "humanize": "rate", "align": "right"})
+    w({"id": "net-d-marco", "type": "rect",
+       "x": M, "y": Y + 78, "w": UW, "h": 48,
+       "fill": PISTA_TRAZA, "stroke": BORDE_TRAZA, "stroke_width": 1})
+    w({"id": "net-d-traza", "type": "graph",
+       "x": M + 2, "y": Y + 80, "w": UW - 4, "h": 44,
+       "metric": "net.down", "color": ACENTO, "track": PISTA_TRAZA,
+       "min": 0, "max": 10485760, "samples": 90})
+
+    w({"id": "net-u-tot-lbl", "type": "label",
+       "x": M, "y": Y + 138, "text": t["session"],
+       "font": "tiny", "color": GRIS})
+    w({"id": "net-u-tot", "type": "text",
+       "x": M, "y": Y + 160, "metric": "net.up_total",
+       "font": "stat", "color": GRIS, "format": "{}",
+       "humanize": "bytes"})
+    w({"id": "net-u-lbl", "type": "label",
+       "x": W - M, "y": Y + 138, "text": t["up"],
+       "font": "tiny", "color": GRIS, "align": "right"})
+    w({"id": "net-u", "type": "text",
+       "x": W - M, "y": Y + 150, "metric": "net.up",
+       "font": "mid", "color": TEXTO, "format": "{}",
+       "humanize": "rate", "align": "right"})
+    w({"id": "net-u-marco", "type": "rect",
+       "x": M, "y": Y + 186, "w": UW, "h": 48,
+       "fill": PISTA_TRAZA, "stroke": BORDE_TRAZA, "stroke_width": 1})
+    w({"id": "net-u-traza", "type": "graph",
+       "x": M + 2, "y": Y + 188, "w": UW - 4, "h": 44,
+       "metric": "net.up", "color": ACENTO_ALT, "track": PISTA_TRAZA,
+       "min": 0, "max": 2097152, "samples": 90})
+
+    # =========================================================================
+    # 7. SISTEMA / PLACA MADRE  (y = 1382..1466, h = 84)
+    # Usa exactamente la misma grilla COLS_4 = (52, 124, 196, 268) con align="center"
+    # que las filas secundarias de CPU y GPU.
+    # =========================================================================
+    Y = 1382
+    ALTO_MB = 84
+    assert Y + ALTO_MB <= H - 14, f"se pasa de 1480: llega a {Y + ALTO_MB}"
+    banda("mb", Y, ALTO_MB, t["sys_hdr"], sufijo_metric="mb.name")
+
+    fy = Y + 36
+    for col_idx, sensor_i in enumerate((4, 1, 3)):
+        cx = COLS_4[col_idx]
+        w({"id": f"mb-t{sensor_i}-lbl", "type": "text",
+           "x": cx, "y": fy, "metric": f"mb.temp.name.{sensor_i}",
+           "font": "tiny", "color": GRIS, "format": "{}", "align": "center"})
+        w({"id": f"mb-t{sensor_i}", "type": "text",
+           "x": cx, "y": fy + 16, "metric": f"mb.temp.{sensor_i}",
+           "font": "stat", "color": TEXTO, "format": "{:.0f}°C",
+           "align": "center", "rules": REGLAS_MB_TEMP})
+
+    par_dato("mb-procs", COLS_4[3], fy, t["processes"], "sys.procs", "{:.0f}",
+             align="center", font="stat")
+
+    return {
+        "version": 1,
+        "name": t["name"],
+        "designed_for": {"width": W, "height": H},
+        "panel": {"rotate": 180, "brightness": 95, "fps": 1, "jpeg_quality": 90},
+        "fonts": FUENTES,
+        "background": {
+            "type": "gradient",
+            "angle": 90.0,
+            "color": "#22150E",
+            "stops": FONDO_STOPS,
+        },
+        "widgets": widgets,
+    }
 
 
 def main():
-    errores = schema.validate(PERFIL)
-    if errores:
-        print(f"NO VALIDA ({len(errores)} errores):")
-        for e in errores[:12]:
-            print("  -", e)
-        raise SystemExit(1)
-    loader.save_raw(PERFIL, DESTINO)
-    print(f"guardado {DESTINO}")
-    print(f"  {len(widgets)} widgets, {len(FUENTES)} alias de fuente")
-    metricas = sorted({x['metric'] for x in widgets if x.get('metric')})
-    print(f"  {len(metricas)} metricas distintas")
-    print(f"  el contenido termina en y={CURSOR[0] - SEPARACION} de {ALTO}")
-    tipos = {}
-    for x in widgets:
-        tipos[x["type"]] = tipos.get(x["type"], 0) + 1
-    print("  por tipo:", tipos)
+    perfiles_dir = Path(__file__).resolve().parent.parent / "vmaxpanel" / "profiles"
+    salidas = [
+        ("en", perfiles_dir / "apex.json"),
+        ("es", perfiles_dir / "apex-es.json"),
+    ]
+    for lang, ruta in salidas:
+        layout = build_profile(lang)
+        ruta.write_text(
+            json.dumps(layout, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        print(f"escrito {ruta.name} con {len(layout['widgets'])} widgets")
 
 
 if __name__ == "__main__":

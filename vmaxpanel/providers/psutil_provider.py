@@ -33,7 +33,7 @@ except locale.Error:
 _SERVED = {
     "cpu.name", "cpu.name_short", "cpu.load", "cpu.clock",
     "mem.load", "mem.used", "mem.total",
-    "net.down", "net.up",
+    "net.down", "net.up", "net.name", "net.down_total", "net.up_total",
     "clock.time", "clock.time_hms", "clock.date",
 }
 
@@ -47,6 +47,7 @@ class PsutilProvider(Provider):
         c = psutil.net_io_counters()
         self._prev = (c.bytes_recv, c.bytes_sent, time.time())
         self._nics = self._adaptadores()
+        self._net_name = self._detectar_red_activa()
         self._prev_nic = {}
         psutil.cpu_percent(interval=None)      # establishes the baseline
 
@@ -80,6 +81,9 @@ class PsutilProvider(Provider):
             "mem.total": vm.total / (1024 ** 3),
             "net.down": down,
             "net.up": up,
+            "net.name": self._net_name,
+            "net.down_total": float(self._prev[0]),
+            "net.up_total": float(self._prev[1]),
             "clock.time": time.strftime("%H:%M", t),
             # With seconds, for a panel at 30 fps: a moving seconds field is the
             # cheapest signal that what you see is alive and not frozen.
@@ -129,6 +133,20 @@ class PsutilProvider(Provider):
         # Loopback is skipped: its traffic tells nobody anything.
         return {slug(nombre): nombre for nombre in contadores
                 if slug(nombre) and "loopback" not in nombre.lower()}
+
+    def _detectar_red_activa(self) -> str:
+        try:
+            for nombre, st in psutil.net_if_stats().items():
+                if not st.isup or "loopback" in nombre.lower():
+                    continue
+                if st.speed and st.speed >= 1000 and st.speed % 1000 == 0:
+                    return f"{nombre} · {st.speed // 1000} Gbps"
+                if st.speed and st.speed > 0:
+                    return f"{nombre} · {st.speed} Mbps"
+                return nombre
+        except Exception:
+            pass
+        return "Ethernet"
 
     def _net_rate_por_adaptador(self) -> dict:
         try:

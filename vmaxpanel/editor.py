@@ -40,12 +40,12 @@ _TEMPLATES = {
              "color": "#FFFFFF", "format": "{:.0f}%"},
     "label": {"text": "NEW", "x": 24, "y": 24, "font": None, "color": "#FFFFFF"},
     "bar": {"metric": "cpu.load", "x": 24, "y": 24, "w": 200, "h": 16,
-            "radius": 4, "fill": "#3987E5", "track": "#242834"},
+            "radius": 4, "fill": "#FF6A1A", "track": "#1C120C"},
     "arc": {"metric": "cpu.load", "x": 160, "y": 160, "r": 60, "thickness": 8,
-            "fill": "#3987E5", "track": "#242834"},
+            "fill": "#FF6A1A", "track": "#1C120C"},
     "graph": {"metric": "cpu.load", "x": 24, "y": 24, "w": 200, "h": 60,
-              "color": "#3987E5", "samples": 120},
-    "rect": {"x": 24, "y": 24, "w": 200, "h": 1, "fill": "#242834"},
+              "color": "#FF6A1A", "samples": 120},
+    "rect": {"x": 24, "y": 24, "w": 200, "h": 1, "fill": "#382316"},
 }
 
 
@@ -62,10 +62,13 @@ _DEMO = {
     "cpu.power": 65.0, "cpu.fan": 1250.0,
     "gpu.name": "AMD RADEON RX 6800 XT", "gpu.load": 23.0, "gpu.temp": 51.0,
     "gpu.hotspot": 68.0, "gpu.clock": 1850.0, "gpu.power": 84.0,
-    "gpu.vram": 37.0, "gpu.fan": 980.0,
+    "gpu.vram": 37.0, "gpu.vram_used": 5.9, "gpu.vram_total": 16.0, "gpu.fan": 980.0,
     "mem.load": 42.3, "mem.used": 13.5, "mem.total": 32.0, "mem.speed": 5600.0,
     "net.down": 1258291.0, "net.up": 40960.0,
+    "net.name": "Ethernet · 1 Gbps", "net.down_total": 9437184000.0, "net.up_total": 1468006400.0,
     "clock.time": "14:32", "clock.date": "LUN 11 AGO",
+    "cpu.name_short": "i5-12400F", "mb.name": "ASUS PRIME B760M-A",
+    "sys.uptime": 15480.0, "sys.procs": 214.0,
 }
 
 
@@ -100,8 +103,49 @@ def demo_sample() -> dict:
     # it is what a board LibreHardwareMonitor does not know sends, and it is the
     # widest, so a layout judged against it does not overflow on a real machine.
     for n in range(6):
-        out[f"mb.temp.name.{n}"] = f"Temperature #{n + 1}"
+        out[f"mb.temp.name.{n}"] = ("System1", "PCH", "CPU", "PCIEX16", "VRM MOS", "System2")[n]
+        out[f"mb.temp.{n}"] = 36.0 + n * 1.5
+    for c in range(1, 17):
+        out[f"core.{c}.load"] = float(28 + (c * 9) % 55)
+        out[f"core.{c}.temp"] = float(42 + (c * 3) % 16)
+        out[f"core.{c}.clock"] = float(3990 + (c % 4) * 100)
+    for i, (letra, etq, usado, total) in enumerate((
+        ("C", "Windows (C:)", 312.0, 931.0),
+        ("D", "Juegos (D:)", 640.0, 1863.0),
+        ("E", "Datos (E:)", 180.0, 465.0),
+        ("F", "Backup (F:)", 410.0, 931.0),
+    )):
+        libre = round(total - usado, 1)
+        out[f"vol.{letra}.name"] = etq
+        out[f"vol.{letra}.used"] = usado
+        out[f"vol.{letra}.free"] = libre
+        out[f"vol.{letra}.total"] = total
+        pct = round(usado * 100.0 / total, 1)
+        out[f"vol.{letra}.load"] = pct
+        out[f"vol.{letra}.pct"] = pct
+    for f in range(1, 7):
+        out[f"fan.{f}.rpm"] = float(950 + f * 85)
     return out
+
+
+def demo_history(sample: dict, n: int = 60) -> dict:
+    """Synthetic waveform series around `sample` so `graph` widgets show curves in preview."""
+    import math
+    hist = {}
+    for k, v in (sample or {}).items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            base = float(v)
+            if k == "net.down":
+                base, amp = 4200000.0, 3200000.0
+            elif k == "net.up":
+                base, amp = 750000.0, 600000.0
+            else:
+                amp = max(1.0, abs(base) * 0.35)
+            hist[k] = [
+                max(0.0, base + amp * (0.65 * math.sin(i * 0.28) + 0.35 * math.cos(i * 0.61)))
+                for i in range(n)
+            ]
+    return hist
 
 
 class EditorState:
@@ -636,11 +680,11 @@ class EditorState:
     # would write a key the validator rejects and the user would see an error they
     # did not make. `stops` is edited separately because it is a list.
     _DEFAULTS_FONDO = {
-        "color": "#0B0F17", "angle": 90.0, "fit": "cover", "src": "fondos",
+        "color": "#140D09", "angle": 90.0, "fit": "cover", "src": "fondos",
         "name": "scroll", "speed": 20.0, "period": 6.0, "fps": 10.0,
     }
-    _STOPS_DEFAULT = [{"at": 0.0, "color": "#101725"},
-                      {"at": 1.0, "color": "#141A26"}]
+    _STOPS_DEFAULT = [{"at": 0.0, "color": "#2E1D14"},
+                      {"at": 1.0, "color": "#140C08"}]
 
     def background_fields(self, tipo=None) -> list[str]:
         """The scalar fields this background type accepts, in a stable order."""
@@ -771,7 +815,9 @@ class EditorState:
         if not self.errors:
             try:
                 layout = schema.build(self.raw)
-                self._last_good = Renderer(layout).frame(self._sample)
+                self._last_good = Renderer(layout).frame(
+                    self._sample, demo_history(self._sample)
+                )
             except Exception:
                 pass                    # build/render failed: the previous one stays
         if self._last_good is None:
@@ -1132,6 +1178,9 @@ class EditorWindow:
         # Off by default. A grid helps place things and gets in the way of judging
         # how the layout LOOKS, which is the other half of what the preview is for.
         self._grilla = tk.BooleanVar(value=False)
+        self._en_vivo = tk.BooleanVar(value=False)
+        ttk.Checkbutton(cabecera, text="Live", variable=self._en_vivo,
+                        command=self._toggle_live).pack(side="right", padx=(8, 0))
         ttk.Checkbutton(cabecera, text="Grid", variable=self._grilla,
                         command=self._draw_preview).pack(side="right")
         self._zoom_lbl = ttk.Label(cabecera, text="", style="Hint.TLabel")
@@ -1717,7 +1766,34 @@ class EditorWindow:
         """
         self._show_props()
         self._show_errors()
-        # So the outline on the preview follows the selection.
+        self._draw_preview()
+
+    def _toggle_live(self):
+        if self._en_vivo.get():
+            self._tick_live()
+        else:
+            self.state._sample = demo_sample()
+            self._draw_preview()
+
+    def _tick_live(self):
+        if not self._en_vivo.get():
+            return
+        try:
+            from .cli import status_path
+            from .status import StatusFile
+            st = StatusFile(status_path()).read() or {}
+            vivo = st.get("sample") or {}
+            if vivo:
+                base = demo_sample()
+                base.update(vivo)
+                self.state._sample = base
+                self._draw_preview()
+        except Exception:
+            pass
+        try:
+            self.root.after(2000, self._tick_live)
+        except Exception:
+            pass
         self._draw_preview()
 
     def _report_error(self, exc_type, exc, tb):

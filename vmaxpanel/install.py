@@ -499,6 +499,9 @@ def instalar(profile_path, runner=None, log=None, port=None) -> tuple:
 
     lineas.append("")
     if code == 0:
+        if runner is _correr:
+            from .app import save_profile_pref
+            save_profile_pref(profile_path)
         lineas.append(f"Task {TAREA} registered: the tray starts at every logon.")
         lineas.append(f"To start it now without logging out: "
                       f"schtasks /Run /TN {TAREA}")

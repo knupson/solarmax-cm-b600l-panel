@@ -287,6 +287,8 @@ while ($true) {
                     # inventado con un total adivinado.
                     if ($null -ne $vramUsadaMB -and $vramTotal -gt 0) {
                         $l.'gpu.vram' = [math]::Round(100 * $vramUsadaMB / $vramTotal, 1)
+                        $l.'gpu.vram_used'  = [math]::Round($vramUsadaMB / 1024.0, 1)
+                        $l.'gpu.vram_total' = [math]::Round($vramTotal / 1024.0, 1)
                     }
                     $l.'gpu.temp'    = Sensor $hw 'Temperature' 'GPU Core'
                     $l.'gpu.hotspot' = Sensor $hw 'Temperature' 'GPU Hot Spot'

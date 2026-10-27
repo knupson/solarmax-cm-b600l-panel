@@ -19,7 +19,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from .app import PanelApp
+from .app import PanelApp, load_saved_profile
 from .cli import status_path
 from .logsetup import run_with_log
 
@@ -63,6 +63,7 @@ CMD_LOG = 1005
 CMD_RESTART = 1006
 CMD_QUIT = 1007
 CMD_EXPORT = 1008
+CMD_SCREENSHOT = 1009
 # The fps entries live in their own range, CMD_FPS_BASE + the option index: if they
 # overlapped the fixed ids, picking an fps would run something else.
 CMD_FPS_BASE = 1100
@@ -326,8 +327,24 @@ class Tray:
             return "VMax Panel — paused"
         if not st.get("running"):
             return "VMax Panel — stopped"
+        muestra = st.get("sample") or {}
+        partes_t = []
+        for etq, clave in (("CPU", "cpu.temp"), ("GPU", "gpu.temp")):
+            val = muestra.get(clave)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                partes_t.append(f"{etq} {val:.0f}°C")
+        extra = (" · " + " · ".join(partes_t)) if partes_t else ""
         return (f"VMax Panel — {st.get('profile') or 'no profile'}, "
-                f"{st.get('frames', 0)} frames")[:127]
+                f"{st.get('frames', 0)} frames{extra}")[:127]
+        muestra = st.get("sample") or {}
+        partes_t = []
+        for etq, clave in (("CPU", "cpu.temp"), ("GPU", "gpu.temp")):
+            val = muestra.get(clave)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                partes_t.append(f"{etq} {val:.0f}°C")
+        extra = (" · " + " · ".join(partes_t)) if partes_t else ""
+        return (f"VMax Panel — {st.get('profile') or 'no profile'}, "
+                f"{st.get('frames', 0)} frames{extra}")[:127]
 
     def _refresh_tip(self):
         if self._nid is None:
@@ -399,6 +416,7 @@ class Tray:
         user32.AppendMenuW(menu, MF_STRING, CMD_EDITOR, "Layout editor…")
         user32.AppendMenuW(menu, MF_STRING, CMD_PROFILE, "Open the profile (JSON)")
         user32.AppendMenuW(menu, MF_STRING, CMD_EXPORT, "Export the profile…")
+        user32.AppendMenuW(menu, MF_STRING, CMD_SCREENSHOT, "Save screenshot…")
         flags = MF_STRING if (self.log_path and Path(self.log_path).exists()) else \
             MF_STRING | MF_GRAYED
         user32.AppendMenuW(menu, flags, CMD_LOG, "View the log")
@@ -508,6 +526,8 @@ class Tray:
             # En un thread: comprimir un fondo de video son megas, y esto corre en
             # the thread pumping the Windows messages.
             threading.Thread(target=self._exportar, daemon=True).start()
+        elif cmd == CMD_SCREENSHOT:
+            threading.Thread(target=self._capturar, daemon=True).start()
         elif cmd == CMD_LOG and self.log_path:
             _open_with_shell(self.log_path)
         elif cmd == CMD_QUIT:
@@ -524,6 +544,13 @@ class Tray:
         print(mensaje)
         if destino is not None:
             _open_with_shell(destino.parent)
+
+    def _capturar(self):
+        """Saves a PNG of the current frame and opens it."""
+        destino, mensaje = self.app.save_screenshot()
+        print(mensaje)
+        if destino is not None:
+            _open_with_shell(destino)
 
     def _restart(self):
         self.app.stop()
@@ -610,7 +637,7 @@ def main(argv=None) -> int:
 
     # The tray publishes its status to a file: it is the process that really drives
     # the panel, so it is the only one that can answer `--status`.
-    app = PanelApp(a.profile, port=a.port, status_path=status_path())
+    app = PanelApp(load_saved_profile(a.profile), port=a.port, status_path=status_path())
     tray = Tray(app, log_path=a.log)
     # run_with_log as well, and not only the menu's log_path: the tray runs under
     # pythonw.exe, with no console, so without this an error at start-up -- traceback

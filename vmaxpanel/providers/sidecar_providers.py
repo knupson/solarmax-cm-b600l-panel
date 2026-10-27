@@ -228,7 +228,8 @@ class LhmProvider(_SidecarProvider):
     id = "lhm"
     namespace = "lhm"
     _FIXED = {"gpu.name", "gpu.load", "gpu.temp", "gpu.hotspot",
-              "gpu.clock", "gpu.power", "gpu.vram", "gpu.fan"}
+              "gpu.clock", "gpu.power", "gpu.vram", "gpu.vram_used",
+              "gpu.vram_total", "gpu.fan"}
     reason = ("could not open LibreHardwareMonitor "
               "(LibreHardwareMonitorLib.dll or HidSharp.dll is missing beside it)")
 

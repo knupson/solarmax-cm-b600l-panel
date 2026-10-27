@@ -23,6 +23,32 @@ from .status import PERIODO as status_PERIODO
 from .status import StatusFile
 from .transport.panel_link import PanelLink
 
+PREFS_PATH = Path(__file__).resolve().parent.parent / "vmaxpanel-prefs.json"
+
+
+def save_profile_pref(path, prefs_path: Path = PREFS_PATH) -> bool:
+    """Persists the selected profile path so it survives reboots and task restarts."""
+    try:
+        datos = {"profile": str(Path(path).resolve())}
+        Path(prefs_path).write_text(
+            json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return True
+    except OSError:
+        return False
+
+
+def load_saved_profile(fallback, prefs_path: Path = PREFS_PATH) -> Path:
+    """Returns the persisted profile if it still exists on disk, else `fallback`."""
+    try:
+        datos = json.loads(Path(prefs_path).read_text(encoding="utf-8"))
+        guardado = datos.get("profile")
+        if guardado and Path(guardado).is_file():
+            return Path(guardado)
+    except (OSError, ValueError, TypeError):
+        pass
+    return Path(fallback)
+
 
 class _InterruptibleClock:
     """A clock whose sleep is cut short when somebody asks to shut down.
@@ -201,6 +227,8 @@ class PanelApp:
         if corria:
             self.stop()
         self.profile_path = nuevo
+        if self._status is not None:
+            save_profile_pref(nuevo)
         if corria:
             self.start()
         return []
@@ -296,6 +324,39 @@ class PanelApp:
         cuantos = len(info["assets"])
         return destino, (f"exported to {destino.name}"
                          + (f" with {cuantos} asset(s)" if cuantos else ""))
+
+    def save_screenshot(self, carpeta=None, fecha=None) -> tuple:
+        """Saves the current panel frame as a PNG. -> (path | None, message)."""
+        from .cli import HERE
+        from .render.renderer import Renderer
+
+        carpeta = Path(carpeta) if carpeta else HERE.parent / "capturas"
+        if fecha is None:
+            fecha = time.strftime("%Y-%m-%d-%H%M%S")
+        base = f"{Path(self.profile_path).stem}-{fecha}"
+        destino = carpeta / f"{base}.png"
+        i = 2
+        while destino.exists():
+            destino = carpeta / f"{base}-{i}.png"
+            i += 1
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+            eng = self._engine
+            img = eng.last_frame() if eng is not None else None
+            if img is None:
+                lay = loader.load(Path(self.profile_path))
+                muestra = eng.last_sample() if eng is not None else (
+                    self._last_state.get("sample") or {}
+                )
+                r = Renderer(lay)
+                try:
+                    img = r.frame(muestra)
+                finally:
+                    r.close()
+            img.save(destino, format="PNG")
+        except Exception as e:
+            return None, f"could not save screenshot: {e}"
+        return destino, f"screenshot saved to {destino.name}"
 
     # --- fps ---
     #
@@ -414,8 +475,10 @@ class PanelApp:
         if eng is None:
             return {"running": False, "paused": self._paused, "frames": 0,
                     "profile": None, "panel": "disconnected", "warnings": [],
-                    "unavailable": {}, "resolution": {}, "last_error": None}
+                    "unavailable": {}, "resolution": {}, "last_error": None,
+                    "profile_path": str(self.profile_path), "sample": {}}
         st = dict(eng.state())
+        st["profile_path"] = str(self.profile_path)
         st["running"] = self.running()
         st["paused"] = self._paused
         return st
