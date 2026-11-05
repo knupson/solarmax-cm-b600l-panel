@@ -4,7 +4,7 @@
 # These are verified minimums, not pins. This gets installed on other people's
 # machines, and pinning an exact version forces them to fetch a wheel that may not
 # exist for their Python. Tested with Pillow 12.2, pyserial 3.5 and psutil 7.2.
-Pillow>=10.1        # renders the frames. 10.1 is where load_default(size) appears
+Pillow>=12.2        # renders the frames. 12.2 is the tested version (older ones have known CVEs)
 pyserial>=3.5       # the panel's port
 psutil>=5.9         # CPU, RAM, network, disks, and the process check behind --stop
 

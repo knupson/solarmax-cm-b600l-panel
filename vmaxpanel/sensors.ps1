@@ -4,7 +4,7 @@
 #
 #   gsa1    Gigabyte GSA1 ACPI-WMI (driverless): temp CPU (id2), temp VRM (id4), VCore (EZV id5)
 #   pdh     % Processor Performance x base clock -> clock real de CPU
-#   lhm     LibreHardwareMonitor: GPU y temps de SSD por SMART
+#   lhm     LibreHardwareMonitor: GPU (los discos van por la API de almacenamiento de Windows, sin USB)
 #   cpulhm  LibreHardwareMonitor CPU: package power y por-nucleo (temp/clock/carga)
 #   mobo    SuperIO de la placa: fans y temperaturas
 #   smbios  Win32_PhysicalMemory: velocidad real de la RAM (estaba horneada en el perfil)
@@ -109,7 +109,13 @@ try {
     Add-Type -Path "$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" -ErrorAction Stop
     $comp = New-Object LibreHardwareMonitor.Hardware.Computer
     $comp.IsGpuEnabled = $true
-    $comp.IsStorageEnabled = $true
+    # Discos APAGADOS en LHM. Open() le manda SMART por passthrough a CADA disco,
+    # pendrives incluidos -- su filtro de "removible" no los agarra porque muchos
+    # se declaran disco fijo. Un pendrive USB 2.0 genérico (2026-11-03) se colgó
+    # con ese pedido: Open() no volvía nunca y el sidecar entero, CPU y GPU
+    # incluidas, dejó de mandar datos mientras estuvo enchufado. Las temperaturas
+    # de disco salen de Windows más abajo (Leer-Discos), excluyendo USB/SD.
+    $comp.IsStorageEnabled = $false
     # CPU y placa habilitados: de aca salen package power, las temperaturas por
     # nucleo, los RPM de los fans y las temperaturas de placa.
     #
@@ -176,6 +182,93 @@ function Gsa-Temp([byte]$id) {
 function Sensor($hw, $type, $name) {
     ($hw.Sensors | Where-Object { $_.SensorType -eq $type -and $_.Name -eq $name } |
         Select-Object -First 1).Value
+}
+
+# --- Temperaturas de disco por Windows, nunca a un disco USB ---
+# Fuente: MSFT_PhysicalDisk + su MSFT_StorageReliabilityCounter (la API de
+# almacenamiento de Windows, ~50 ms por disco). Se filtra por BusType ANTES de
+# pedir nada: 7 USB, 12 SD, 13 MMC, 14 Virtual, 15 FileBackedVirtual. Cada
+# consulta lleva tope de tiempo: un disco que no contesta deja su columna en
+# null, no frena el loop (el panel tiene watchdog de ~2-3 s, ver CLAUDE.md).
+#
+# Los NOMBRES salen de las letras de unidad. MSFT_Partition NO sirve para eso:
+# enumera todos los discos por dentro y, con el pendrive trabado, se colgó más
+# de un minuto aun filtrando por DiskNumber. En cambio IOCTL_STORAGE_GET_DEVICE_NUMBER
+# sobre \\.\X: con acceso 0 lo contesta el administrador de volúmenes sin I/O al
+# dispositivo. Letras de unidades extraíbles ni se abren.
+#
+# Por qué el nombre y no "SSD 1": el orden de enumeración no es el de Windows y
+# el perfil se comparte; un rótulo escrito a mano miente en otra máquina (el
+# mismo modo de falla que la RAM horneada en 6000). Varias letras en un disco
+# se juntan ("C:/D:"); sin letra, el número de disco de Windows ("#2").
+try {
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DiscoDeLetra {
+    [StructLayout(LayoutKind.Sequential)]
+    struct NumeroDispositivo { public uint Tipo; public int Disco; public int Particion; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateFileW(string n, uint acceso, uint compartir, IntPtr sa, uint disp, uint flags, IntPtr t);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(IntPtr h, uint codigo, IntPtr entrada, uint largoEntrada,
+        out NumeroDispositivo salida, uint largoSalida, out uint devuelto, IntPtr ov);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr h);
+    const uint IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x2D1080;
+    // -1 si no se pudo: la letra no es de un disco o no se abrio.
+    public static int Numero(char letra) {
+        IntPtr h = CreateFileW(@"\\.\" + letra + ":", 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h == new IntPtr(-1)) return -1;
+        try {
+            NumeroDispositivo n; uint r;
+            if (!DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, IntPtr.Zero, 0, out n,
+                    (uint)Marshal.SizeOf(typeof(NumeroDispositivo)), out r, IntPtr.Zero)) return -1;
+            return n.Disco;
+        } finally { CloseHandle(h); }
+    }
+}
+'@
+} catch { }
+
+$nsAlmacen = 'root\Microsoft\Windows\Storage'
+$busSinPreguntar = @(7, 12, 13, 14, 15)
+$discosFisicos = @()
+$letrasPorDisco = @{}
+$discosLeidos = [datetime]::MinValue
+
+function Leer-Discos {
+    # La lista de discos y sus letras cambia poco: se refresca cada 30 s.
+    if (([datetime]::Now - $script:discosLeidos).TotalSeconds -ge 30) {
+        $script:discosLeidos = [datetime]::Now
+        $script:discosFisicos = @(Get-CimInstance -Namespace $nsAlmacen -ClassName MSFT_PhysicalDisk `
+                -OperationTimeoutSec 2 | Where-Object { $busSinPreguntar -notcontains [int]$_.BusType })
+        $mapa = @{}
+        # GetDriveType no toca el dispositivo; IsReady y compania si, no se usan.
+        foreach ($u in [System.IO.DriveInfo]::GetDrives()) {
+            if ($u.DriveType -ne [System.IO.DriveType]::Fixed) { continue }
+            $letra = $u.Name[0]
+            $n = -1
+            try { $n = [DiscoDeLetra]::Numero($letra) } catch { }
+            if ($n -lt 0) { continue }
+            if (-not $mapa.ContainsKey("$n")) { $mapa["$n"] = @() }
+            $mapa["$n"] += "${letra}:"
+        }
+        $script:letrasPorDisco = $mapa
+    }
+    $res = @()
+    foreach ($d in $script:discosFisicos) {
+        $t = $null
+        try {
+            $r = Get-CimAssociatedInstance -InputObject $d -ResultClassName MSFT_StorageReliabilityCounter `
+                    -OperationTimeoutSec 2
+            if ($null -ne $r.Temperature -and $r.Temperature -gt 0) { $t = [double]$r.Temperature }
+        } catch { }
+        $letras = $script:letrasPorDisco["$($d.DeviceId)"]
+        $nombre = if ($letras) { ($letras | Sort-Object) -join '/' } else { "#$($d.DeviceId)" }
+        $res += ,@{ temp = $t; name = $nombre }
+    }
+    , $res
 }
 
 while ($true) {
@@ -297,45 +390,6 @@ while ($true) {
                     $l.'gpu.fan'     = Sensor $hw 'Fan' 'GPU Fan'
                     if ($null -ne $l.'gpu.load' -or $null -ne $l.'gpu.temp') { $lhmOk = $true }
                 }
-                'Storage' {
-                    # Los NVMe llaman a su sensor 'Composite Temperature' y los SATA
-                    # 'Temperature'. Con LibreHardwareMonitor 0.9.3 los dos daban
-                    # 'Temperature'; al pasar a 0.9.6 los dos NVMe de esta maquina
-                    # empezaron a reportar 'Composite Temperature' y sus dos
-                    # lecturas se fueron a null sin que nada avisara -- el panel
-                    # mostraba guiones y `--estado` no decia nada, porque la clave
-                    # se emite igual. Se prueban los dos nombres.
-                    $t = Sensor $hw 'Temperature' 'Temperature'
-                    if ($null -eq $t) { $t = Sensor $hw 'Temperature' 'Composite Temperature' }
-                    # Como se llama ESTE disco, para que el panel no diga "SSD 1".
-                    # La enumeracion de LHM no es la de Windows: en esta maquina
-                    # su primer disco es el drive #2 y el segundo el #1. Etiquetar
-                    # a mano "SSD 1/2/3" en el perfil daba tres numeros que no
-                    # corresponden a nada -- y peor, el perfil se comparte, asi
-                    # que en otra maquina el orden es otro y la etiqueta miente
-                    # sin avisar (el mismo modo de falla que la RAM horneada en
-                    # 6000). La letra sale de Partitions del MISMO objeto que dio
-                    # la temperatura, no de una consulta aparte: asi no hay dos
-                    # enumeraciones que puedan desincronizarse.
-                    #
-                    # Varias letras en un disco se juntan ("C:/D:"). Un disco sin
-                    # ninguna letra montada -- un disco de datos sin asignar, el
-                    # de otro sistema operativo -- cae al numero de disco de
-                    # Windows ("#2"), que es corto y no se lo puede confundir con
-                    # un indice inventado.
-                    $letras = @()
-                    foreach ($p in $hw.Storage.Partitions) {
-                        if ($p.DriveLetter) { $letras += "$($p.DriveLetter):" }
-                    }
-                    if ($letras.Count -gt 0) {
-                        $nombreDisco = ($letras -join '/')
-                    } else {
-                        $nombreDisco = "#$($hw.Storage.DriveNumber)"
-                    }
-                    # Se junta y se numera despues del loop, ordenado por nombre.
-                    $discos += ,@{ temp = $t; name = $nombreDisco }
-                    if ($null -ne $t) { $lhmOk = $true }
-                }
                 'Motherboard' {
                     # Los sensores de la placa viven en el SuperIO, que cuelga
                     # como SubHardware: el Motherboard en si reporta 0.
@@ -395,6 +449,8 @@ while ($true) {
         # pendrive en D:). Eso ya no puede mentir: el nombre viaja en la MISMA
         # muestra que la temperatura, asi que la columna se reetiqueta sola. Era
         # justamente el rotulo escrito a mano lo que hacia silencioso el corrimiento.
+        $discos = Leer-Discos
+        foreach ($d in $discos) { if ($null -ne $d.temp) { $lhmOk = $true } }
         $i = 0
         foreach ($d in ($discos | Sort-Object { $_.name })) {
             $l."disk.temp.$i" = $d.temp
