@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use vmaxpanel::layout::model::Font;
-use vmaxpanel::render::fonts::FontResolver;
+use vmaxpanel::render::fonts::{Cara, FontResolver};
 
 fn win_fonts_dir() -> PathBuf {
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -89,13 +91,23 @@ fn test_nonexistent_extra_dir_does_not_crash() {
 fn test_unlistable_dir_is_skipped_once_and_index_is_still_cached() {
     let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_unlistable");
     let _ = std::fs::create_dir_all(&tmp_dir);
+    let intentos = Arc::new(AtomicUsize::new(0));
+    let (roto, cuenta) = (tmp_dir.clone(), intentos.clone());
 
-    let r = FontResolver::new(vec![tmp_dir.clone()]);
-    let idx1 = r.index();
-    assert!(idx1.contains_key("consolas"));
+    let r = FontResolver::with_lister(vec![tmp_dir.clone()], move |d: &Path| {
+        if d == roto {
+            cuenta.fetch_add(1, Ordering::SeqCst);
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+        Ok(std::fs::read_dir(d)?.flatten().map(|e| e.path()).collect())
+    });
 
-    let idx2 = r.index();
-    assert_eq!(idx1.len(), idx2.len());
+    assert!(r.index().contains_key("consolas"));
+    r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    r.resolve(&Font::new("NoExiste", 20, false, vec![]), 1.0);
+    assert!(r.index().contains_key("consolas"));
+    assert_eq!(intentos.load(Ordering::SeqCst), 1);
+    assert_eq!(r.unreadable_dirs(), [tmp_dir.clone()].into());
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
@@ -246,9 +258,181 @@ fn test_a_compound_regular_style_is_not_treated_as_bold() {
 
 #[test]
 fn test_a_font_file_that_cannot_be_opened_falls_back_without_raising() {
+    // Python: el TTF se corrompe (o desaparece) después de indexar y resolve() cae a otra
+    // fuente que sí abre, sin reventar.
+    for (nombre, roto) in [("basura", Some(&b"no es una fuente"[..])), ("borrado", None)] {
+        let tmp_dir = std::env::temp_dir().join(format!("vmaxpanel_test_roto_{nombre}"));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let copia = tmp_dir.join("copia.ttf");
+        std::fs::copy(win_fonts_dir().join("consola.ttf"), &copia).unwrap();
+        let r = FontResolver::new(vec![tmp_dir.clone()]);
+        assert_eq!(r.index()["consolas"]["regular"].path, copia);
+        match roto {
+            Some(bytes) => std::fs::write(&copia, bytes).unwrap(),
+            None => std::fs::remove_file(&copia).unwrap(),
+        }
+
+        let f = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+        assert_ne!(f.cara.path, copia, "{nombre}");
+        assert!(f.cara.path.is_file(), "{nombre}");
+        assert_eq!(f.get_name().0, "Segoe UI", "{nombre}");
+        assert!(f.get_length("CPU") > 0.0, "{nombre}");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+}
+
+// Pillow: ImageFont.truetype("tahomabd.ttf", 12).getname() == ('Tahoma', 'Bold')
+#[test]
+fn test_names_come_from_the_english_records_not_the_first_language() {
+    if !has_win_font("tahomabd.ttf") {
+        eprintln!("skip: tahomabd.ttf no presente");
+        return;
+    }
+    let cara = Cara::new(win_fonts_dir().join("tahomabd.ttf"), 0);
+    assert_eq!(cara.get_name(), ("Tahoma".to_string(), "Bold".to_string()));
+}
+
+// sorted(Path) de Python ignora mayúsculas en Windows: gil_____ va antes que gili____.
+#[test]
+fn test_files_are_scanned_case_insensitively_like_python() {
+    if !has_win_font("GIL_____.TTF") || !has_win_font("GILI____.TTF") {
+        eprintln!("skip: Gill Sans MT no presente");
+        return;
+    }
+    let cara = FontResolver::default().index()["gill sans mt"]["regular"].clone();
+    let nombre = cara.path.file_name().unwrap().to_string_lossy().to_lowercase();
+    assert_eq!(nombre, "gil_____.ttf");
+}
+
+fn fixture_index() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/font-index-python.json")).unwrap()
+}
+
+fn expandir(ruta: &str) -> PathBuf {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let windir = std::env::var("WINDIR").unwrap_or_default();
+    let bundled = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vmaxpanel/assets/fonts")
+        .to_string_lossy()
+        .into_owned();
+    PathBuf::from(
+        ruta.replace("%LOCALAPPDATA%", &local)
+            .replace("%WINDIR%", &windir)
+            .replace("%BUNDLED%", &bundled),
+    )
+}
+
+fn normal(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+// Fixture generada con rust/tools/indice_fuentes_python.py.
+#[test]
+fn test_index_matches_python_entry_by_entry() {
+    let fixture = fixture_index();
+    let mut esperado = std::collections::BTreeMap::new();
+    let mut ausentes = std::collections::BTreeSet::new();
+    for (familia, slots) in fixture["index"].as_object().unwrap() {
+        for (slot, cara) in slots.as_object().unwrap() {
+            let path = expandir(cara[0].as_str().unwrap());
+            let clave = format!("{familia}|{slot}");
+            if path.exists() {
+                esperado.insert(clave, (normal(&path), cara[1].as_u64().unwrap()));
+            } else {
+                ausentes.insert(clave);
+            }
+        }
+    }
+    let mut obtenido = std::collections::BTreeMap::new();
+    for (familia, slots) in FontResolver::default().index() {
+        for (slot, cara) in slots {
+            let clave = format!("{familia}|{slot}");
+            if !ausentes.contains(&clave) {
+                obtenido.insert(clave, (normal(&cara.path), u64::from(cara.index)));
+            }
+        }
+    }
+    let distintas: Vec<String> = esperado
+        .keys()
+        .chain(obtenido.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|k| esperado.get(*k) != obtenido.get(*k))
+        .map(|k| format!("{k}: python={:?} rust={:?}", esperado.get(k), obtenido.get(k)))
+        .collect();
+    assert!(distintas.is_empty(), "{}", distintas.join("\n"));
+}
+
+#[test]
+fn test_typographic_styles_are_not_families_of_their_own() {
     let r = FontResolver::default();
-    let mut bad_font = Font::new("Consolas", 20, false, vec![]);
-    bad_font.family = "FuenteQueFalla".to_string();
-    let f = r.resolve(&bad_font, 1.0);
-    assert!(f.size == 20.0);
+    for (familia, disponible) in fixture_index()["available"].as_object().unwrap() {
+        assert_eq!(r.is_available(familia), disponible.as_bool().unwrap(), "{familia}");
+    }
+}
+
+// Pillow: ImageFont.truetype("segoeuil.ttf", 12).getname() == ('Segoe UI', 'Light')
+#[test]
+fn test_typographic_names_win_over_the_legacy_ones() {
+    if !has_win_font("segoeuil.ttf") {
+        eprintln!("skip: segoeuil.ttf no presente");
+        return;
+    }
+    let cara = Cara::new(win_fonts_dir().join("segoeuil.ttf"), 0);
+    assert_eq!(cara.get_name(), ("Segoe UI".to_string(), "Light".to_string()));
+}
+
+// font.getlength("CPU 58 °C") de Pillow 13 (FreeType con hinting, sin raqm).
+#[test]
+fn test_get_length_matches_pillow_getlength() {
+    let casos: [(&str, u32, f32); 9] = [
+        ("consola.ttf", 14, 72.0),
+        ("consola.ttf", 28, 135.0),
+        ("consola.ttf", 72, 360.0),
+        ("segoeui.ttf", 14, 65.0),
+        ("segoeui.ttf", 28, 126.0),
+        ("segoeui.ttf", 72, 324.0),
+        ("framdcn.ttf", 14, 56.0),
+        ("framdcn.ttf", 28, 111.0),
+        ("framdcn.ttf", 72, 288.0),
+    ];
+    for (archivo, size, esperado) in casos {
+        if !has_win_font(archivo) {
+            eprintln!("skip: {archivo} no presente");
+            continue;
+        }
+        let cara = Cara::new(win_fonts_dir().join(archivo), 0);
+        assert_eq!(cara.get_length("CPU 58 °C", size as f32), esperado, "{archivo} {size}");
+    }
+}
+
+#[test]
+fn test_resolved_face_keeps_the_file_in_memory() {
+    let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_cache_bytes");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let copia = tmp_dir.join("copia.ttf");
+    std::fs::copy(win_fonts_dir().join("consola.ttf"), &copia).unwrap();
+    let r = FontResolver::new(vec![tmp_dir.clone()]);
+    let f = r.resolve(&Font::new("Consolas", 28, false, vec![]), 1.0);
+    let otro = r.resolve(&Font::new("Consolas", 14, false, vec![]), 1.0);
+    assert_eq!(f.cara.path, copia);
+    std::fs::remove_file(&copia).unwrap();
+
+    assert_eq!(f.get_length("CPU 58 °C"), 135.0);
+    assert_eq!(f.get_name().0, "Consolas");
+    // Los dos tamaños comparten los mismos bytes.
+    assert!(Arc::ptr_eq(&f.data(), &otro.data()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+// Python guarda las familias faltantes en un set.
+#[test]
+fn test_missing_families_are_reported_once() {
+    let r = FontResolver::default();
+    for (familia, size) in [("NoExisteB", 20), ("NoExisteA", 20), ("NoExisteB", 30), ("noexisteb", 40)] {
+        r.resolve(&Font::new(familia, size, false, vec![]), 1.0);
+    }
+    r.resolve(&Font::new("NoExisteA", 20, true, vec![]), 1.0);
+    // Sin repetidos y en orden de primera aparición; las mayúsculas cuentan, como en el set.
+    assert_eq!(r.missing(), ["NoExisteB", "NoExisteA", "noexisteb"]);
 }
