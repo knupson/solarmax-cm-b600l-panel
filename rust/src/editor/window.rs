@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Button, CentralPanel, CollapsingHeader, Color32, ComboBox, Grid, Id, Key,
-    Layout, Modifiers, Panel, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind,
+    Layout, Modal, Modifiers, Panel, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind,
     TextEdit, Ui, pos2, vec2,
 };
 use eframe::egui::style::ScrollStyle;
@@ -24,7 +24,9 @@ use crate::paths::Anchor;
 use crate::render::fonts::FontResolver;
 use crate::render::renderer::a_rgb;
 
-use super::control::{Campo, EditorUi, Opcion, Rol, TIPOS_NUEVOS, geometria_inicial};
+use super::control::{
+    Abandono, Campo, EditorUi, Opcion, Respuesta, Rol, TIPOS_NUEVOS, geometria_inicial,
+};
 use super::dialogos::{self, Pedido};
 use super::state::{
     Catalogo, EditorState, GRILLA_FINA, GRILLA_GRUESA, Previewer, catalogo_de, catalogo_generico,
@@ -149,6 +151,8 @@ pub struct Aplicacion {
     pub desplazamiento: egui::Vec2,
     titulo: String,
     medida: bool,
+    /// Ya se contestó la pregunta: el próximo cierre pasa.
+    cerrar_confirmado: bool,
     ultimo_vivo: Instant,
     hay_ffmpeg: bool,
 }
@@ -176,6 +180,7 @@ impl Aplicacion {
             desplazamiento: egui::Vec2::ZERO,
             titulo: String::new(),
             medida: false,
+            cerrar_confirmado: false,
             ultimo_vivo: Instant::now(),
             hay_ffmpeg: false,
         }
@@ -243,7 +248,16 @@ impl Aplicacion {
     pub fn dibujar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.recibir(&ctx);
-        self.atajos(&ctx);
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.cerrar_confirmado
+            && !self.ed.pedir(Abandono::Cerrar)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        // Con la pregunta abierta el teclado es sólo para ella.
+        if self.ed.por_confirmar.is_none() {
+            self.atajos(&ctx);
+        }
         self.foco = None;
         let mut pedido = None;
 
@@ -254,6 +268,7 @@ impl Aplicacion {
             .size_range(520.0..=760.0)
             .show(ui, |ui| self.controles(ui, &mut pedido));
         CentralPanel::default().show(ui, |ui| self.vista_previa(ui));
+        self.aviso(&ctx);
 
         let foco = self.foco.clone();
         self.ed.aplicar_pendientes(foco.as_ref());
@@ -325,11 +340,48 @@ impl Aplicacion {
         }
     }
 
+    fn aviso(&mut self, ctx: &egui::Context) {
+        if self.ed.por_confirmar.is_none() {
+            return;
+        }
+        let mut respuesta = None;
+        let modal = Modal::new(Id::new("sin-guardar")).show(ctx, |ui| {
+            ui.heading("Unsaved changes");
+            ui.add_space(6.0);
+            ui.label("This profile has changes that are not saved.");
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                for (texto, r) in [
+                    ("Save", Respuesta::Guardar),
+                    ("Discard", Respuesta::Descartar),
+                    ("Cancel", Respuesta::Cancelar),
+                ] {
+                    if ui.button(texto).clicked() {
+                        respuesta = Some(r);
+                    }
+                }
+            });
+        });
+        // Escape o un clic afuera es cancelar.
+        let Some(r) = respuesta.or(modal.should_close().then_some(Respuesta::Cancelar)) else {
+            return;
+        };
+        match self.ed.responder(r) {
+            Some(Abandono::Cerrar) => {
+                self.cerrar_confirmado = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Some(Abandono::Importar(ruta)) => self.ed.importar_de(&ruta),
+            None => {}
+        }
+        ctx.request_repaint();
+    }
+
     fn atender(&mut self, (accion, pedido): (Accion, Pedido)) {
         let Some(ruta) = dialogos::mostrar(&pedido) else { return };
         match accion {
             Accion::Exportar => self.ed.exportar_a(&ruta),
-            Accion::Importar => self.ed.importar_de(&ruta),
+            Accion::Importar => self.ed.pedir_importar(&ruta),
             Accion::Asset => {
                 self.ed.usar_asset(&ruta);
             }

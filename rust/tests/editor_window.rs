@@ -18,7 +18,7 @@ use support::TempDir;
 use vmaxpanel::editor::theme;
 use vmaxpanel::editor::window::{Aplicacion, Escalador, PESTANAS, Pestana};
 use vmaxpanel::paths::Anchor;
-use vmaxpanel::editor::{Campo, EditorUi, Opcion, Rol, geometria_inicial};
+use vmaxpanel::editor::{Abandono, Campo, EditorUi, Opcion, Respuesta, Rol, geometria_inicial};
 
 fn ventana() -> (TempDir, EditorUi) {
     let (t, st) = estado();
@@ -54,6 +54,9 @@ struct Pantalla {
     tam: egui::Vec2,
     t: f64,
     formas: Vec<Shape>,
+    /// El cuadro siguiente trae el pedido de cierre del sistema.
+    cerrando: bool,
+    comandos: Vec<egui::ViewportCommand>,
 }
 
 fn aplanar(s: Shape, out: &mut Vec<Shape>) {
@@ -75,6 +78,8 @@ impl Pantalla {
             tam: vec2(1200.0, 900.0),
             t: 0.0,
             formas: vec![],
+            cerrando: false,
+            comandos: vec![],
         };
         p.cuadros(3);
         p
@@ -84,7 +89,7 @@ impl Pantalla {
         self.t += 0.1;
         let mut eventos = eventos;
         eventos.insert(0, Event::ModifiersChanged(modifiers));
-        let input = RawInput {
+        let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.tam)),
             time: Some(self.t),
             predicted_dt: 0.1,
@@ -92,8 +97,15 @@ impl Pantalla {
             events: eventos,
             ..Default::default()
         };
+        if std::mem::take(&mut self.cerrando) {
+            let raiz = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            raiz.events.push(egui::ViewportEvent::Close);
+        }
         let app = &mut self.app;
         let mut salida = self.ctx.run_ui(input, |ui| app.dibujar(ui));
+        if let Some(v) = salida.viewport_output.get(&egui::ViewportId::ROOT) {
+            self.comandos.extend(v.commands.iter().cloned());
+        }
         self.formas.clear();
         for f in std::mem::take(&mut salida.shapes) {
             aplanar(f.shape, &mut self.formas);
@@ -166,6 +178,13 @@ impl Pantalla {
     fn seleccionar(&mut self, wid: &str) {
         self.app.ed.seleccionar(wid);
         self.cuadros(2);
+    }
+
+    /// El aviso se dibuja encima: su texto es el último con ese nombre.
+    fn boton_del_aviso(&mut self, texto: &str) {
+        let (_, r) = self.textos().into_iter().rfind(|(t, _)| t == texto).expect("sin botón");
+        self.clic(r.center());
+        self.cuadros(3);
     }
 
     /// Centro de la vista previa en pantalla.
@@ -1044,4 +1063,150 @@ fn the_preview_is_rescaled_off_the_ui_thread() {
     }
     let interfaz = std::thread::current().id();
     assert!(llamadas.lock().unwrap().iter().all(|(h, _)| *h != interfaz));
+}
+
+// --- cambios sin guardar ---
+
+fn sucia() -> (TempDir, EditorUi) {
+    let (t, mut ed) = ventana();
+    ed.seleccionar("cpu-load");
+    ed.mover(5, 0);
+    (t, ed)
+}
+
+#[test]
+fn a_clean_editor_leaves_without_asking() {
+    let (_t, mut ed) = ventana();
+    assert!(ed.pedir(Abandono::Cerrar));
+    assert_eq!(ed.por_confirmar, None);
+}
+
+#[test]
+fn a_dirty_editor_asks_and_cancel_keeps_the_edits() {
+    let (_t, mut ed) = sucia();
+    let x1 = x(&ed, "cpu-load");
+    assert!(!ed.pedir(Abandono::Cerrar));
+    assert_eq!(ed.por_confirmar, Some(Abandono::Cerrar));
+    assert_eq!(ed.responder(Respuesta::Cancelar), None);
+    assert_eq!(ed.por_confirmar, None);
+    assert!(ed.state.dirty);
+    assert_eq!(x(&ed, "cpu-load"), x1);
+}
+
+#[test]
+fn discard_proceeds_without_writing() {
+    let (_t, mut ed) = sucia();
+    let disco = en_disco(&ed.state);
+    ed.pedir(Abandono::Cerrar);
+    assert_eq!(ed.responder(Respuesta::Descartar), Some(Abandono::Cerrar));
+    assert_eq!(en_disco(&ed.state), disco);
+}
+
+#[test]
+fn save_writes_and_proceeds() {
+    let (_t, mut ed) = sucia();
+    let x1 = x(&ed, "cpu-load");
+    ed.pedir(Abandono::Cerrar);
+    assert_eq!(ed.responder(Respuesta::Guardar), Some(Abandono::Cerrar));
+    assert_eq!(widget(&en_disco(&ed.state), "cpu-load")["x"], json!(x1));
+}
+
+#[test]
+fn a_save_that_fails_does_not_proceed() {
+    let (_t, mut ed) = sucia();
+    ed.tipear(campo("cpu-load", "color"), "no es un color");
+    ed.pedir(Abandono::Cerrar);
+    assert_eq!(ed.responder(Respuesta::Guardar), None);
+    assert!(ed.state.dirty);
+    assert_eq!(ed.estado.1, Rol::Error);
+}
+
+#[test]
+fn what_was_typed_but_not_applied_counts_as_unsaved() {
+    let (_t, mut ed) = ventana();
+    ed.seleccionar("cpu-load");
+    ed.tipear(campo("cpu-load", "x"), "99");
+    assert!(!ed.pedir(Abandono::Cerrar));
+}
+
+#[test]
+fn importing_over_unsaved_changes_waits_for_the_answer() {
+    let (t, mut ed) = ventana();
+    let zip = t.path().join("b.vmaxpanel");
+    ed.exportar_a(&zip);
+    ed.perfiles_dir = t.path().join("perfiles");
+    ed.assets_dir = t.path().join("a2");
+    let antes = ed.state.path.clone();
+    ed.seleccionar("cpu-load");
+    ed.mover(5, 0);
+
+    ed.pedir_importar(&zip);
+    assert_eq!(ed.state.path, antes, "importó sin preguntar");
+    assert_eq!(ed.por_confirmar, Some(Abandono::Importar(zip.clone())));
+    assert!(!ed.perfiles_dir.exists());
+}
+
+#[test]
+fn closing_a_dirty_window_is_cancelled_and_asks() {
+    let mut p = Pantalla::nueva();
+    p.seleccionar("cpu-load");
+    p.app.ed.mover(5, 0);
+    p.cerrando = true;
+    p.cuadros(3);
+    assert!(p.comandos.contains(&egui::ViewportCommand::CancelClose));
+    assert!(p.hay("Unsaved changes") && p.hay("Discard") && p.hay("Cancel"));
+
+    // Con la pregunta abierta las flechas no tocan el perfil.
+    let x1 = x(&p.app.ed, "cpu-load");
+    p.tecla(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(x(&p.app.ed, "cpu-load"), x1);
+
+    p.boton_del_aviso("Cancel");
+    assert!(!p.hay("Unsaved changes"));
+    assert!(!p.comandos.contains(&egui::ViewportCommand::Close));
+    assert!(p.app.ed.state.dirty);
+}
+
+#[test]
+fn discarding_from_the_prompt_closes_for_good() {
+    let mut p = Pantalla::nueva();
+    p.seleccionar("cpu-load");
+    p.app.ed.mover(5, 0);
+    p.cerrando = true;
+    p.cuadros(3);
+    p.boton_del_aviso("Discard");
+    assert!(p.comandos.contains(&egui::ViewportCommand::Close));
+    p.comandos.clear();
+    p.cerrando = true; // el cierre que provoca ese comando
+    p.cuadros(2);
+    assert!(!p.comandos.contains(&egui::ViewportCommand::CancelClose));
+}
+
+#[test]
+fn closing_a_clean_window_is_not_intercepted() {
+    let mut p = Pantalla::nueva();
+    p.cerrando = true;
+    p.cuadros(3);
+    assert!(!p.comandos.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!p.hay("Unsaved changes"));
+}
+
+#[test]
+fn saving_from_the_import_prompt_saves_and_then_imports() {
+    let mut p = Pantalla::nueva();
+    let zip = p._tmp.path().join("b.vmaxpanel");
+    p.app.ed.exportar_a(&zip);
+    p.app.ed.perfiles_dir = p._tmp.path().join("perfiles");
+    p.app.ed.assets_dir = p._tmp.path().join("a2");
+    let antes = p.app.ed.state.path.clone();
+    p.seleccionar("cpu-load");
+    p.app.ed.mover(5, 0);
+    let x1 = x(&p.app.ed, "cpu-load");
+    p.app.ed.pedir_importar(&zip);
+    p.cuadros(3);
+    p.boton_del_aviso("Save");
+    let guardado: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&antes).unwrap()).unwrap();
+    assert_eq!(widget(&guardado, "cpu-load")["x"], json!(x1));
+    assert_eq!(p.app.ed.state.path.parent(), Some(p.app.ed.perfiles_dir.as_path()));
 }

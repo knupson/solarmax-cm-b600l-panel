@@ -39,6 +39,20 @@ pub enum Opcion {
     Metrica { id: String, etiqueta: String },
 }
 
+/// Lo que haría perder los cambios sin guardar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Abandono {
+    Cerrar,
+    Importar(PathBuf),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Respuesta {
+    Guardar,
+    Descartar,
+    Cancelar,
+}
+
 pub const TIPOS_NUEVOS: [&str; 4] = ["text", "label", "bar", "rect"];
 
 pub struct EditorUi {
@@ -54,6 +68,8 @@ pub struct EditorUi {
     pub font_nuevo: String,
     pub perfiles_dir: PathBuf,
     pub assets_dir: PathBuf,
+    /// Lo que está esperando la respuesta sobre los cambios sin guardar.
+    pub por_confirmar: Option<Abandono>,
     /// Sube con cada cambio: la ventana redibuja la vista previa y la lista.
     pub revision: u64,
 }
@@ -74,6 +90,7 @@ impl EditorUi {
             font_nuevo: String::new(),
             perfiles_dir,
             assets_dir,
+            por_confirmar: None,
             revision: 0,
         };
         ui.refrescar(true);
@@ -234,6 +251,30 @@ impl EditorUi {
         self.pendientes.clear();
         self.state.reload();
         self.refrescar(true);
+    }
+
+    /// `true` si `accion` puede seguir ya. Con cambios sin guardar queda esperando.
+    pub fn pedir(&mut self, accion: Abandono) -> bool {
+        self.aplicar_pendientes(None); // lo tipeado también es un cambio
+        if !self.state.dirty {
+            return true;
+        }
+        self.por_confirmar = Some(accion);
+        false
+    }
+
+    /// Devuelve lo que hay que hacer ahora. Si no se pudo guardar, nada: el porqué
+    /// queda en la barra de estado.
+    pub fn responder(&mut self, respuesta: Respuesta) -> Option<Abandono> {
+        let accion = self.por_confirmar.take()?;
+        match respuesta {
+            Respuesta::Cancelar => None,
+            Respuesta::Descartar => Some(accion),
+            Respuesta::Guardar => {
+                self.guardar();
+                (!self.state.dirty).then_some(accion)
+            }
+        }
     }
 
     pub fn mover(&mut self, dx: i64, dy: i64) {
@@ -507,6 +548,13 @@ impl EditorUi {
                 );
             }
             Err(e) => self.decir(e.0, Rol::Error),
+        }
+    }
+
+    /// Importa, preguntando antes si hay cambios sin guardar.
+    pub fn pedir_importar(&mut self, origen: &Path) {
+        if self.pedir(Abandono::Importar(origen.to_path_buf())) {
+            self.importar_de(origen);
         }
     }
 
