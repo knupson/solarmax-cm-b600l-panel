@@ -29,8 +29,9 @@ impl Env {
             sensors_dll: root.join("missing.dll"),
             ..Default::default()
         };
+        fs::write(root.join("vmaxpanelw.exe"), b"").unwrap();
         let options = InstallOptions {
-            executable: root.join("vmaxpanel.exe"),
+            executable: root.join("vmaxpanelw.exe"),
             usuario: "DOM\\u".into(),
             working_dir: root.clone(),
             log: Some(root.join("l.log")),
@@ -716,4 +717,30 @@ fn el_xml_no_se_puede_cambiar_mientras_schtasks_lo_lee() {
         assert!(name.contains(&pid) && random.len() == 16, "{name}");
     }
     assert_ne!(paths[0], paths[1]);
+}
+
+#[test]
+fn reconoce_el_binario_sin_consola() {
+    assert!(install::es_mio("vmaxpanelw.exe", None));
+    assert!(install::es_mio("VMaxPanelW.exe", Some("vmaxpanelw --bandeja")));
+    let w = |pid| (pid, "vmaxpanelw.exe".to_string(), None);
+    let (_, _, k, _) = stop(vec![w(21), w(std::process::id())], true, 0);
+    assert_eq!(k, [21]);
+}
+
+#[test]
+fn la_tarea_registra_el_binario_sin_consola_de_al_lado() {
+    let opciones = InstallOptions::new(&vmaxpanel::paths::Anchor::at("raiz"));
+    assert_eq!(opciones.executable, Path::new("raiz").join("vmaxpanelw.exe"));
+}
+
+#[test]
+fn sin_el_binario_sin_consola_no_se_registra_nada() {
+    let mut e = Env::new();
+    e.options.executable = e.root.join("no-esta/vmaxpanelw.exe");
+    let mut r = FakeRunner::default();
+    let (code, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| r.run(a));
+    assert_eq!(code, 2);
+    assert!(r.calls.is_empty());
+    assert!(l.join(" ").contains("vmaxpanelw.exe"));
 }

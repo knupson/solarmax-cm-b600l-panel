@@ -311,6 +311,14 @@ fn recolectar(anchor: &Anchor, profile: &Path, port: Option<&str>) -> Diagnostic
     inputs
 }
 
+/// El `main` de los dos binarios.
+pub fn correr_proceso() -> ! {
+    let code = main(std::env::args_os().skip(1).collect());
+    // process::exit no vacía el buffer de stdout.
+    let _ = io::stdout().flush();
+    std::process::exit(code);
+}
+
 /// Binario sin consola propia: toma la del padre sin pisar una salida ya redirigida.
 pub fn adjuntar_consola() {
     #[cfg(windows)]
@@ -422,13 +430,16 @@ pub fn run(argv: &[OsString], env: &mut Env) -> i32 {
         return reportar(env, r);
     }
     if a.instalar {
+        let mut options = InstallOptions::new(&env.anchor);
+        if let Err(motivo) = install::puede_instalar(&options) {
+            return reportar(env, (2, vec![motivo]));
+        }
         let _ = writeln!(
             env.out,
             "Installing VMax Panel with profile {}",
             profile.display()
         );
         let inputs = (env.diagnostico)(&env.anchor, &profile, a.port.as_deref());
-        let mut options = InstallOptions::new(&env.anchor);
         if let Some(log) = &a.log {
             options.log = Some(log.clone());
         }

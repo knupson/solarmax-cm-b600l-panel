@@ -12,6 +12,9 @@ use std::{
 };
 
 pub const TAREA: &str = "PanelVitals";
+/// Los nombres de imagen de los dos binarios.
+pub const EXE_CONSOLA: &str = "vmaxpanel.exe";
+pub const EXE_VENTANA: &str = "vmaxpanelw.exe";
 pub const NS: &str = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 pub const COMO_SENSORES: &str = "Opcional. Sin la DLL el panel funciona: reloj, carga de CPU, temperatura y VCORE vía GSA1, RAM, discos y procesos. Se pierden GPU, temperaturas por núcleo, potencia del paquete, temperaturas de discos y RPM. Descargá LibreHardwareMonitor 0.9.5 o posterior de https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases y copiá TODAS las DLL y subcarpetas a vmaxpanel/lib/. Necesita PawnIO (winget install --id=namazso.PawnIO -e); sus módulos vienen dentro del assembly.";
 pub const EN_USO: &str = "El puerto está en uso: otro proceso ya lo tiene (la bandeja o LCD Control). Cerrá el que sobre; sólo uno puede manejar el panel a la vez.";
@@ -328,7 +331,8 @@ impl InstallOptions {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| ".".into());
         Self {
-            executable: anchor.root().join("vmaxpanel.exe"),
+            // La tarea corre el binario sin consola, que va al lado de éste.
+            executable: anchor.root().join(EXE_VENTANA),
             usuario: format!(
                 "{domain}\\{}",
                 std::env::var("USERNAME").unwrap_or_default()
@@ -430,12 +434,25 @@ impl Drop for TempXml {
         let _ = fs::remove_file(&self.0);
     }
 }
+/// Lo que impide registrar la tarea, antes de tocar el panel o el sistema.
+pub fn puede_instalar(options: &InstallOptions) -> Result<(), String> {
+    if !options.executable.is_file() {
+        return Err(format!(
+            "No se registró nada: falta {}. {EXE_VENTANA} va en la misma carpeta que {EXE_CONSOLA}.",
+            options.executable.display()
+        ));
+    }
+    Ok(())
+}
 pub fn instalar(
     profile_path: &Path,
     options: &InstallOptions,
     inputs: &DiagnosticInputs,
     runner: &mut impl FnMut(&[String]) -> RunnerResult,
 ) -> RunnerResultLines {
+    if let Err(motivo) = puede_instalar(options) {
+        return (2, vec![motivo]);
+    }
     let checks = diagnosticar(profile_path, inputs);
     let mut lines: Vec<_> = checks
         .iter()
@@ -541,7 +558,7 @@ pub fn desinstalar(runner: &mut impl FnMut(&[String]) -> RunnerResult) -> Runner
 /// intérpretes, así un editor con un archivo del panel abierto no cuenta.
 pub fn es_mio(imagen: &str, linea: Option<&str>) -> bool {
     let imagen = imagen.to_lowercase();
-    if imagen == "vmaxpanel.exe" {
+    if imagen == EXE_CONSOLA || imagen == EXE_VENTANA {
         return true;
     }
     if !["python", "powershell", "pwsh"]
@@ -693,7 +710,7 @@ pub fn listar_sistema() -> Vec<Process> {
     let mut processes = Vec::new();
     for (pid, p) in system.processes() {
         let name = p.name().to_string_lossy().to_lowercase();
-        if !["python", "pythonw", "powershell", "pwsh", "vmaxpanel.exe"]
+        if !["python", "pythonw", "powershell", "pwsh", EXE_CONSOLA, EXE_VENTANA]
             .iter()
             .any(|prefix| name.starts_with(prefix))
         {

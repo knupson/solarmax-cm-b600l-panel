@@ -25,3 +25,7 @@ zip = "9.10.1"
 [[bin]]
 name = "vmaxpanel"
 path = "src/main.rs"
+
+[[bin]]
+name = "vmaxpanelw"
+path = "src/mainw.rs"
