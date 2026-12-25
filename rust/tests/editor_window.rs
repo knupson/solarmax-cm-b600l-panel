@@ -1210,3 +1210,38 @@ fn saving_from_the_import_prompt_saves_and_then_imports() {
     assert_eq!(widget(&guardado, "cpu-load")["x"], json!(x1));
     assert_eq!(p.app.ed.state.path.parent(), Some(p.app.ed.perfiles_dir.as_path()));
 }
+
+// --- pánicos en la interfaz ---
+
+#[test]
+fn a_panic_while_drawing_is_reported_and_the_edits_survive() {
+    for donde in ["pie", "propiedades", "lienzo"] {
+        let mut p = Pantalla::nueva();
+        p.seleccionar("cpu-load");
+        p.app.ed.mover(5, 0);
+        let x1 = x(&p.app.ed, "cpu-load");
+        p.app.gancho = Some(Box::new(move |seccion| {
+            if seccion == donde {
+                panic!("boom en {donde}");
+            }
+        }));
+        p.cuadros(3);
+        assert_eq!(p.app.ed.estado.0, format!("internal error: boom en {donde}"), "{donde}");
+        assert_eq!(p.app.ed.estado.1, Rol::Error);
+        assert!(p.app.ed.state.dirty);
+        assert_eq!(x(&p.app.ed, "cpu-load"), x1);
+
+        // La barra de abajo sigue viva aunque falle otra parte: se puede guardar.
+        if donde != "pie" {
+            assert!(p.hay(&format!("internal error: boom en {donde}")), "{donde}");
+            let (_, r) = p.textos().into_iter().find(|(t, _)| t == "Save").unwrap();
+            p.clic(r.center());
+            assert_eq!(widget(&en_disco(&p.app.ed.state), "cpu-load")["x"], json!(x1), "{donde}");
+        }
+
+        p.app.gancho = None;
+        p.app.ed.seleccionar("clock");
+        p.cuadros(3);
+        assert!(p.hay("format") && p.hay("Save"), "{donde}: la interfaz no volvió");
+    }
+}

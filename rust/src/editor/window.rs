@@ -3,6 +3,8 @@
 //! La vista previa y el indexado de fuentes van en hilos aparte: la interfaz no se
 //! bloquea esperando a ffmpeg ni al disco.
 
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -153,6 +155,9 @@ pub struct Aplicacion {
     medida: bool,
     /// Ya se contestó la pregunta: el próximo cierre pasa.
     cerrar_confirmado: bool,
+    /// Se llama con el nombre de la parte que se está dibujando; los tests lo usan
+    /// para provocar un fallo.
+    pub gancho: Option<Box<dyn Fn(&str)>>,
     ultimo_vivo: Instant,
     hay_ffmpeg: bool,
 }
@@ -181,6 +186,7 @@ impl Aplicacion {
             titulo: String::new(),
             medida: false,
             cerrar_confirmado: false,
+            gancho: None,
             ultimo_vivo: Instant::now(),
             hay_ffmpeg: false,
         }
@@ -246,6 +252,28 @@ impl Aplicacion {
     // --- un cuadro de interfaz ---
 
     pub fn dibujar(&mut self, ui: &mut Ui) {
+        self.resguardar(ui.ctx().clone(), |s| s.cuadro_de_interfaz(ui));
+    }
+
+    // Un pánico acá cerraría la ventana con los cambios adentro: se informa en la barra
+    // de estado y se sigue. Cada panel va aparte para que Save no dependa de los demás.
+    fn resguardar(&mut self, ctx: egui::Context, parte: impl FnOnce(&mut Self)) {
+        if let Err(panico) = catch_unwind(AssertUnwindSafe(|| parte(self))) {
+            let texto = format!("internal error: {}", mensaje(panico.as_ref()));
+            if self.ed.estado.0 != texto {
+                ctx.request_repaint(); // la barra ya se dibujó
+            }
+            self.ed.decir(texto, Rol::Error);
+        }
+    }
+
+    fn probar(&self, parte: &str) {
+        if let Some(g) = &self.gancho {
+            g(parte);
+        }
+    }
+
+    fn cuadro_de_interfaz(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.recibir(&ctx);
         if ctx.input(|i| i.viewport().close_requested())
@@ -261,13 +289,19 @@ impl Aplicacion {
         self.foco = None;
         let mut pedido = None;
 
-        Panel::bottom("pie").show(ui, |ui| self.pie(ui, &mut pedido));
+        Panel::bottom("pie").show(ui, |ui| {
+            self.resguardar(ui.ctx().clone(), |s| s.pie(ui, &mut pedido));
+        });
         let ancho = (ui.available_width() - 300.0).clamp(520.0, 660.0);
         Panel::left("controles")
             .default_size(ancho)
             .size_range(520.0..=760.0)
-            .show(ui, |ui| self.controles(ui, &mut pedido));
-        CentralPanel::default().show(ui, |ui| self.vista_previa(ui));
+            .show(ui, |ui| {
+                self.resguardar(ui.ctx().clone(), |s| s.controles(ui, &mut pedido));
+            });
+        CentralPanel::default().show(ui, |ui| {
+            self.resguardar(ui.ctx().clone(), |s| s.vista_previa(ui));
+        });
         self.aviso(&ctx);
 
         let foco = self.foco.clone();
@@ -391,6 +425,7 @@ impl Aplicacion {
     // La barra de acciones y el estado están fuera de las pestañas: desde cualquiera se
     // puede guardar y ver la respuesta.
     fn pie(&mut self, ui: &mut Ui, pedido: &mut Option<(Accion, Pedido)>) {
+        self.probar("pie");
         let p = theme::palette(ui.visuals().dark_mode);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -565,6 +600,7 @@ impl Aplicacion {
     }
 
     fn propiedades(&mut self, ui: &mut Ui) {
+        self.probar("propiedades");
         let Some(wid) = self.ed.selected.clone() else {
             ui.weak("Select a widget in the list or on the preview.");
             return;
@@ -830,6 +866,7 @@ impl Aplicacion {
         ui.spacing_mut().scroll = ScrollStyle::solid();
         self.area = ui.available_rect_before_wrap();
         let salida = area.show(ui, |ui| {
+            self.probar("lienzo");
             // Angosto va centrado; ampliado no hay margen.
             let ancho = tam.x.max(ui.available_width());
             let (rect, resp) =
@@ -968,6 +1005,14 @@ enum Accion {
     Exportar,
     Importar,
     Asset,
+}
+
+fn mensaje(panico: &(dyn Any + Send)) -> &str {
+    panico
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panico.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("unknown panic")
 }
 
 fn pedido_asset(tipo: &str) -> Pedido {
