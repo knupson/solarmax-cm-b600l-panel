@@ -100,6 +100,16 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_fallbacks_null_es_aceptado_como_en_python() {
+    let mut raw = minimal_json();
+    raw["fonts"]["mono-14"]["fallbacks"] = json!(null);
+    let errs = schema::validate(&raw);
+    assert_eq!(errs, Vec::<String>::new(), "fallbacks null debe ser aceptado");
+    let lay = schema::build(&raw).expect("fallbacks null debe construir sin error");
+    assert!(lay.fonts["mono-14"].fallbacks.is_empty());
+}
+
+#[test]
 fn test_rules_no_lista_genera_errores_de_python() {
     // 1. "rules": "> 85"
     let raw1 = with_widget(json!({

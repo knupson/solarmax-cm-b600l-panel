@@ -234,8 +234,8 @@ fn check_color(errs: &mut Vec<String>, where_: &str, v: Option<&serde_json::Valu
 
 fn check_fallbacks(errs: &mut Vec<String>, alias: &str, v: Option<&serde_json::Value>) {
     let val = match v {
+        None | Some(serde_json::Value::Null) => return,
         Some(v) => v,
-        None => return,
     };
     let arr = match val.as_array() {
         Some(a) => a,
