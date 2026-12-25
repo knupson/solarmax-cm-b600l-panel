@@ -339,6 +339,10 @@ pub trait Shell {
 /// El proceso del editor.
 pub trait Proceso {
     fn vivo(&mut self) -> bool;
+    /// El código con que terminó, si terminó mal.
+    fn fallo(&mut self) -> Option<i32> {
+        None
+    }
 }
 
 struct Hijo(std::process::Child);
@@ -346,6 +350,13 @@ struct Hijo(std::process::Child);
 impl Proceso for Hijo {
     fn vivo(&mut self) -> bool {
         matches!(self.0.try_wait(), Ok(None))
+    }
+
+    fn fallo(&mut self) -> Option<i32> {
+        match self.0.try_wait() {
+            Ok(Some(s)) if !s.success() => Some(s.code().unwrap_or(-1)),
+            _ => None,
+        }
     }
 }
 
@@ -394,6 +405,17 @@ pub struct Bandeja<S: Shell> {
     pub dormir: Box<dyn Fn(Duration)>,
     icono_puesto: Cell<bool>,
     hay_icono: Cell<bool>,
+    destruida: Cell<bool>,
+}
+
+/// Borra el ícono y destruye la ventana al soltarse, salga `run` como salga (error del
+/// bombeo o pánico). Tras un cierre normal no hace nada.
+pub struct Desmonte<'a, S: Shell>(pub &'a Bandeja<S>);
+
+impl<S: Shell> Drop for Desmonte<'_, S> {
+    fn drop(&mut self) {
+        self.0.desmontar();
+    }
 }
 
 fn decir_real(error: bool, texto: &str) {
@@ -451,6 +473,7 @@ impl<S: Shell> Bandeja<S> {
             dormir: Box::new(thread::sleep),
             icono_puesto: Cell::new(false),
             hay_icono: Cell::new(false),
+            destruida: Cell::new(false),
         }
     }
 
@@ -498,14 +521,56 @@ impl<S: Shell> Bandeja<S> {
         );
     }
 
+    /// `TaskbarCreated` llega también al cambiar el DPI, con el ícono todavía puesto:
+    /// agregarlo de nuevo fallaría y trabaría el hilo de mensajes en los reintentos.
+    fn reponer_icono(&self) {
+        if self.shell.notificar(NIM_MODIFY, &self.tip()) {
+            self.hay_icono.set(true);
+            self.icono_puesto.set(true);
+        } else {
+            self.agregar_icono();
+        }
+    }
+
+    fn quitar_icono(&self) {
+        if self.hay_icono.replace(false) {
+            self.shell.notificar(NIM_DELETE, "");
+        }
+    }
+
+    fn desmontar(&self) {
+        // La marca va antes: `salir` vuelve a entrar con `Destruir`.
+        if !self.destruida.replace(true) {
+            self.quitar_icono();
+            self.shell.salir();
+        }
+    }
+
     fn refrescar_tip(&self) {
+        // De paso, avisa si el editor se cayó sin esperar a que se abra el menú.
+        self.editor_abierto();
         if self.hay_icono.get() {
             self.shell.notificar(NIM_MODIFY, &self.tip());
         }
     }
 
     pub fn editor_abierto(&self) -> bool {
-        self.editor.borrow_mut().as_mut().is_some_and(|e| e.vivo())
+        let fallo = {
+            let mut editor = self.editor.borrow_mut();
+            let Some(proceso) = editor.as_mut() else {
+                return false;
+            };
+            if proceso.vivo() {
+                return true;
+            }
+            let fallo = proceso.fallo();
+            *editor = None;
+            fallo
+        };
+        if let Some(codigo) = fallo {
+            (self.decir)(true, &format!("the editor exited with code {codigo}"));
+        }
+        false
     }
 
     /// Uno solo: dos editores sobre el mismo perfil se pisan los guardados.
@@ -613,11 +678,10 @@ impl<S: Shell> Bandeja<S> {
             Evento::Menu => self.mostrar_menu(),
             Evento::DobleClic => self.abrir_editor(),
             Evento::Refrescar => self.refrescar_tip(),
-            Evento::BarraCreada => self.agregar_icono(),
+            Evento::BarraCreada => self.reponer_icono(),
             Evento::Destruir => {
-                if self.hay_icono.get() {
-                    self.shell.notificar(NIM_DELETE, "");
-                }
+                self.destruida.set(true);
+                self.quitar_icono();
                 self.shell.terminar_bombeo();
             }
         }

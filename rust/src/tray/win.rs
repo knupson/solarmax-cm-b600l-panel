@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use super::{Bandeja, EntradaIcono, Item, Shell, WM_DESTROY, WM_TRAY, decir_real, evento};
+use super::{Bandeja, Desmonte, EntradaIcono, Item, Shell, WM_DESTROY, WM_TRAY, decir_real, evento};
 use crate::app::PanelApp;
 
 const CLAVE_ICONOS: &str = r"Control Panel\NotifyIconSettings";
@@ -136,7 +136,8 @@ unsafe fn armar(items: &[Item]) -> windows::core::Result<HMENU> {
 }
 
 unsafe extern "system" fn al_mensaje(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    // SAFETY: el puntero lo pone `run` y lo borra antes de soltar la bandeja.
+    // SAFETY: el puntero lo pone `run`, y `Desmonte` destruye la ventana antes de que
+    // se suelte la bandeja.
     let bandeja =
         unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Bandeja<Ventana>).as_ref() };
     if let Some(bandeja) = bandeja
@@ -236,6 +237,10 @@ pub(super) fn run(
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*bandeja as *const Bandeja<Ventana> as isize);
     }
+    // Se sueltan al revés: primero el ícono y la ventana, después el motor. El motor
+    // SIEMPRE se baja: si no, el puerto y el sidecar quedan tomados.
+    let _motor = BajarMotor(app.clone());
+    let _desmonte = Desmonte(&*bandeja);
     bandeja.agregar_icono();
     // Si ya hay otro motor, la app lo avisa y la bandeja queda para reintentar.
     let _ = app.start();
@@ -254,15 +259,26 @@ pub(super) fn run(
     let mut msg = MSG::default();
     // SAFETY: bombeo estándar del hilo que creó la ventana.
     unsafe {
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        loop {
+            match GetMessageW(&mut msg, None, 0, 0).0 {
+                0 => return Ok(()),
+                // -1: con un error no hay mensaje que despachar.
+                -1 => return Err(windows::core::Error::from_thread()),
+                _ => {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
         }
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     }
-    // El motor SIEMPRE se baja: si no, el puerto y el sidecar quedan tomados.
-    app.stop();
-    Ok(())
+}
+
+struct BajarMotor(Arc<PanelApp>);
+
+impl Drop for BajarMotor {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }
 
 pub(super) fn shell_open(ruta: &Path) -> bool {

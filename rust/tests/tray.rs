@@ -4,6 +4,7 @@
 use std::{
     cell::{Cell, RefCell},
     io,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex},
@@ -90,22 +91,34 @@ impl AppBandeja for FakeApp {
 struct FakeShell {
     adds: Cell<usize>,
     fallar: usize,
+    /// ¿Windows tiene el ícono? Sin él, NIM_MODIFY falla.
+    puesto: Cell<bool>,
+    salidas: Cell<usize>,
     mensajes: RefCell<Vec<u32>>,
 }
 
 impl Shell for FakeShell {
     fn notificar(&self, accion: u32, _tip: &str) -> bool {
         self.mensajes.borrow_mut().push(accion);
-        if accion == NIM_ADD {
-            self.adds.set(self.adds.get() + 1);
-            return self.adds.get() > self.fallar;
+        match accion {
+            NIM_ADD => {
+                self.adds.set(self.adds.get() + 1);
+                self.puesto.set(self.adds.get() > self.fallar);
+                self.puesto.get()
+            }
+            NIM_MODIFY => self.puesto.get(),
+            _ => {
+                self.puesto.set(false);
+                true
+            }
         }
-        true
     }
     fn mostrar_menu(&self, _items: &[Item]) -> u32 {
         0
     }
-    fn salir(&self) {}
+    fn salir(&self) {
+        self.salidas.set(self.salidas.get() + 1);
+    }
     fn terminar_bombeo(&self) {}
 }
 
@@ -423,6 +436,8 @@ fn test_the_icon_is_added_again_when_explorer_restarts() {
     let (b, _) = con_shell(0);
     b.agregar_icono();
     assert_eq!(b.shell.adds.get(), 1);
+    // La barra nueva no tiene el ícono viejo.
+    b.shell.puesto.set(false);
     b.atender(evento(BARRA_CREADA, 0, BARRA_CREADA).unwrap());
     assert_eq!(b.shell.adds.get(), 2, "it did not put the icon back");
 }
@@ -498,4 +513,72 @@ fn test_without_promotion_the_icon_is_added_once() {
     let (b, _) = con_shell(0);
     b.agregar_icono();
     assert_eq!(b.shell.adds.get(), 1);
+}
+
+// Windows 10+ manda TaskbarCreated también al cambiar el DPI, con el ícono puesto.
+#[test]
+fn con_el_icono_todavia_puesto_solo_se_modifica() {
+    let (b, registro) = con_shell(0);
+    b.agregar_icono();
+    b.shell.mensajes.borrow_mut().clear();
+    b.atender(Evento::BarraCreada);
+    assert_eq!(*b.shell.mensajes.borrow(), [NIM_MODIFY]);
+    assert!(b.icono_puesto());
+    assert!(registro.texto(true).is_empty());
+}
+
+#[test]
+fn una_salida_por_panico_borra_el_icono_y_destruye_la_ventana() {
+    let (b, _) = con_shell(0);
+    b.agregar_icono();
+    let caida = catch_unwind(AssertUnwindSafe(|| {
+        let _desmonte = Desmonte(&b);
+        panic!("explosion de prueba");
+    }));
+    assert!(caida.is_err());
+    assert_eq!(b.shell.mensajes.borrow().last(), Some(&NIM_DELETE));
+    assert_eq!(b.shell.salidas.get(), 1);
+}
+
+#[test]
+fn tras_un_cierre_normal_no_se_desmonta_otra_vez() {
+    let (b, _) = con_shell(0);
+    b.agregar_icono();
+    {
+        let _desmonte = Desmonte(&b);
+        b.atender(Evento::Destruir);
+        b.shell.mensajes.borrow_mut().clear();
+    }
+    assert!(b.shell.mensajes.borrow().is_empty());
+    assert_eq!(b.shell.salidas.get(), 0);
+}
+
+/// Un editor que ya terminó, con ese código.
+struct Terminado(i32);
+
+impl Proceso for Terminado {
+    fn vivo(&mut self) -> bool {
+        false
+    }
+    fn fallo(&mut self) -> Option<i32> {
+        (self.0 != 0).then_some(self.0)
+    }
+}
+
+#[test]
+fn un_editor_que_sale_con_error_queda_en_el_log_una_sola_vez() {
+    let (b, _, registro) = bandeja(corriendo());
+    *b.editor.borrow_mut() = Some(Box::new(Terminado(101)));
+    b.atender(Evento::Refrescar);
+    b.atender(Evento::Refrescar);
+    assert!(!b.editor_abierto());
+    assert_eq!(registro.texto(true), "the editor exited with code 101");
+}
+
+#[test]
+fn un_editor_que_se_cierra_bien_no_dice_nada() {
+    let (b, _, registro) = bandeja(corriendo());
+    *b.editor.borrow_mut() = Some(Box::new(Terminado(0)));
+    assert!(!b.editor_abierto());
+    assert!(registro.texto(true).is_empty());
 }
