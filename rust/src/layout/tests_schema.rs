@@ -328,6 +328,50 @@ fn test_formato_con_conversion_comportamiento_python() {
 }
 
 #[test]
+fn test_mensajes_de_error_usan_comillas_simples_como_python() {
+    let mut raw = minimal_json();
+    raw["panel"]["bad_key"] = json!(1);
+    let errs = schema::validate(&raw);
+    assert!(
+        errs.contains(&"panel: unknown key 'bad_key'".to_string()),
+        "Se esperaba 'bad_key' con comillas simples, pero dio: {errs:?}"
+    );
+
+    let mut raw_font = minimal_json();
+    raw_font["fonts"]["mono-14"]["extra"] = json!(1);
+    let errs = schema::validate(&raw_font);
+    assert!(
+        errs.contains(&"fonts.mono-14: unknown key 'extra'".to_string()),
+        "Se esperaba 'extra' con comillas simples, pero dio: {errs:?}"
+    );
+
+    let mut raw_bg = minimal_json();
+    raw_bg["background"]["extra"] = json!(1);
+    let errs = schema::validate(&raw_bg);
+    assert!(
+        errs.contains(&"background: unknown key 'extra' for type='solid'".to_string()),
+        "Se esperaba comillas simples en unknown key de background, pero dio: {errs:?}"
+    );
+
+    let mut raw_w = minimal_json();
+    raw_w["widgets"][0]["extra"] = json!(1);
+    let errs = schema::validate(&raw_w);
+    assert!(
+        errs.contains(&"widget 'hdr': unknown key 'extra'".to_string()),
+        "Se esperaba 'extra' con comillas simples en widget, pero dio: {errs:?}"
+    );
+
+    let mut raw_font_alias = minimal_json();
+    raw_font_alias["widgets"][0]["font"] = json!("no_existe");
+    let errs = schema::validate(&raw_font_alias);
+    assert!(
+        errs.contains(&"widget 'hdr': unknown font alias 'no_existe'".to_string()),
+        "Se esperaba 'no_existe' con comillas simples, pero dio: {errs:?}"
+    );
+}
+
+
+#[test]
 fn test_rule_operator_must_be_a_comparator() {
     let raw = with_widget(json!({
         "id": "w", "type": "text", "metric": "cpu.load", "x": 0, "y": 0,

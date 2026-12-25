@@ -198,6 +198,14 @@ fn is_num(v: Option<&serde_json::Value>) -> bool {
     }
 }
 
+fn py_str_repr(s: &str) -> String {
+    if s.contains('\'') && !s.contains('"') {
+        format!("\"{s}\"")
+    } else {
+        format!("'{s}'")
+    }
+}
+
 fn py_repr(v: Option<&serde_json::Value>) -> String {
     match v {
         None | Some(serde_json::Value::Null) => "None".to_string(),
@@ -322,7 +330,7 @@ fn check_format(errs: &mut Vec<String>, where_: &str, v: Option<&serde_json::Val
     if fields.len() != 1 {
         errs.push(format!("{where_}: format {repr} must have exactly one field, it has {}", fields.len()));
     } else if fields[0] != "" && fields[0] != "0" {
-        errs.push(format!("{where_}: format {repr} cannot name the field ({:?}); use {{}} or {{0}}", fields[0]));
+        errs.push(format!("{where_}: format {repr} cannot name the field ({}); use {{}} or {{0}}", py_str_repr(fields[0])));
     }
 }
 
@@ -446,7 +454,7 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
         Some(p_obj) => {
             for k in p_obj.keys() {
                 if !PANEL_KEYS.contains(&k.as_str()) {
-                    errs.push(format!("panel: unknown key {k:?}"));
+                    errs.push(format!("panel: unknown key {}", py_str_repr(k)));
                 }
             }
             let rot_valid = match p_obj.get("rotate") {
@@ -523,7 +531,7 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                         }
                         for k in s_obj.keys() {
                             if !FONT_KEYS.contains(&k.as_str()) {
-                                errs.push(format!("fonts.{alias}: unknown key {k:?}"));
+                                errs.push(format!("fonts.{alias}: unknown key {}", py_str_repr(k)));
                             }
                         }
                         check_fallbacks(&mut errs, alias, s_obj.get("fallbacks"));
@@ -556,7 +564,7 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
         };
         for k in bg_obj.keys() {
             if !allowed_keys.contains(&k.as_str()) {
-                errs.push(format!("background: unknown key {k:?} for type={t:?}"));
+                errs.push(format!("background: unknown key {} for type={}", py_str_repr(k), py_str_repr(t)));
             }
         }
 
@@ -710,7 +718,7 @@ fn validate_widget(
 
     for k in obj.keys() {
         if !allowed_keys.contains(&k.as_str()) {
-            errs.push(format!("{where_}: unknown key {k:?}"));
+            errs.push(format!("{where_}: unknown key {}", py_str_repr(k)));
         }
     }
 
@@ -734,7 +742,7 @@ fn validate_widget(
         match obj.get("font") {
             Some(serde_json::Value::String(f_str)) => {
                 if !fonts.contains(f_str) {
-                    errs.push(format!("{where_}: unknown font alias {f_str:?}"));
+                    errs.push(format!("{where_}: unknown font alias {}", py_str_repr(f_str)));
                 }
             }
             Some(other) => {
@@ -777,7 +785,7 @@ fn validate_widget(
             if humanize_mode != "none" {
                 if let Some(fmt_str) = obj.get("format").and_then(|v| v.as_str()) {
                     if fmt_str != "{}" && fmt_str != "{0}" {
-                        errs.push(format!("{where_}: format {fmt_str:?} has no effect with humanize={humanize_mode:?}; use '{{}}' or drop humanize"));
+                        errs.push(format!("{where_}: format {} has no effect with humanize={}; use '{{}}' or drop humanize", py_str_repr(fmt_str), py_str_repr(humanize_mode)));
                     }
                 }
             }
@@ -869,7 +877,7 @@ fn validate_widget(
     if t_str == "image" {
         if let Some(src_str) = obj.get("src").and_then(|v| v.as_str()) {
             if safe_asset_path(src_str).is_none() {
-                errs.push(format!("{where_}: src is invalid or outside the assets directory: {src_str:?}"));
+                errs.push(format!("{where_}: src is invalid or outside the assets directory: {}", py_str_repr(src_str)));
             }
         }
     }
