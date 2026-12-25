@@ -1,8 +1,10 @@
 pub mod msr;
 pub mod registry;
+pub mod setup;
 pub mod sidecar;
 pub mod sidecar_providers;
 pub mod sysinfo_provider;
+pub mod wmi_provider;
 
 use std::collections::BTreeMap;
 
@@ -10,6 +12,7 @@ use crate::metrics::{MetricSpec, Sample};
 
 pub use msr::MsrProvider;
 pub use registry::{NO_PROVIDER, PROVIDER_PRIORITY, Registry};
+pub use setup::{build_registry, build_registry_without_sensors, volcar_metricas};
 pub use sidecar::{
     BACKOFF, CREATE_NO_WINDOW, DEFAULT_WARMUP, FakeProc, KILL_TIMEOUT, RealSidecarProcess,
     SALIDA_ORDENADA, STALE_AFTER, SidecarClient, SidecarProcess, VirtualClock, kill_proc,
@@ -23,6 +26,7 @@ pub use sysinfo_provider::{
     FORMATO_FECHA, FakeSysinfoSource, MemorySample, NetCounter, NetIfStat, PsutilProvider,
     RealSysinfoSource, SysinfoProvider, SysinfoSource, strftime_local,
 };
+pub use wmi_provider::WmiProvider;
 
 /// Contrato de un provider de sensores (sólo lectura).
 pub trait Provider: Send {
