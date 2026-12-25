@@ -555,3 +555,33 @@ fn el_nombre_del_perfil_se_calcula_como_path_name_de_python() {
         assert!(!e.root.join("p2").exists(), "{name}");
     }
 }
+
+#[test]
+fn un_miembro_con_barra_invertida_se_instala_como_en_python() {
+    let e = Entorno::new();
+    zip_at(
+        &e.zip,
+        &[
+            ("perfil.json", serde_json::to_vec(&minimal()).unwrap()),
+            (r"assets\x", b"uno".to_vec()),
+            (r"assets\sub\y", b"dos".to_vec()),
+        ],
+    );
+    // Si el escritor normalizara el nombre, el test no probaría nada.
+    let z = ZipArchive::new(fs::File::open(&e.zip).unwrap()).unwrap();
+    assert!(z.file_names().any(|n| n.is_ok_and(|n| n == r"assets\x")));
+    let info = importar_en_p2(&e, "fallar").unwrap();
+    assert_eq!(info.assets, ["sub/y", "x"]);
+    assert_eq!(fs::read(e.root.join("a2/x")).unwrap(), b"uno");
+    assert_eq!(fs::read(e.root.join("a2/sub/y")).unwrap(), b"dos");
+}
+
+#[test]
+fn la_barra_invertida_no_abre_un_zip_slip() {
+    for name in [r"assets\..\afuera", r"assets\..\..\afuera", r"\assets\x"] {
+        let e = Entorno::new();
+        bad_member(&e, name);
+        assert!(rejected(&e).contains("escapes"), "{name}");
+        assert!(!e.root.join("a2").exists(), "{name}");
+    }
+}

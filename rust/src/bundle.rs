@@ -390,11 +390,13 @@ pub fn import_bundle_with(
     })?;
     let mut z = ZipArchive::new(f)?;
     review_sizes(&mut z, options.max_miembro, options.max_total)?;
-    let names: BTreeSet<String> = z
+    // Como zipfile en Windows: "\\" vale por "/". El valor es el nombre crudo, el
+    // que sirve para leer el miembro.
+    let names: BTreeMap<String, String> = z
         .file_names()
-        .map(|n| n.map(|s| s.into_owned()))
+        .map(|n| n.map(|s| (s.replace('\\', "/"), s.into_owned())))
         .collect::<Result<_, _>>()?;
-    if !names.contains(PERFIL) {
+    if !names.contains_key(PERFIL) {
         return Err(BundleError(format!(
             "{} has no {PERFIL}: it is not a vmaxpanel bundle",
             origen.display()
@@ -404,7 +406,7 @@ pub fn import_bundle_with(
     let raw: Value = serde_json::from_slice(&bytes)
         .map_err(|e| BundleError(format!("the bundle's profile is not valid JSON: {e}")))?;
     validate(&raw)?;
-    let manifest: Value = if names.contains(MANIFIESTO) {
+    let manifest: Value = if names.contains_key(MANIFIESTO) {
         serde_json::from_slice(&read_member(&mut z, MANIFIESTO, options.max_miembro)?)
             .unwrap_or_else(|_| json!({}))
     } else {
@@ -419,13 +421,13 @@ pub fn import_bundle_with(
     );
     let mut dest_profile = safe_destination(&profile_name, profiles_dir)?;
     let mut planned = Vec::new();
-    for name in names {
+    for (name, raw_name) in names {
         review_name(&name)?;
         if name.ends_with('/') {
             continue;
         }
         if let Some(relative) = name.strip_prefix("assets/") {
-            planned.push((name.clone(), safe_destination(relative, assets_dir)?));
+            planned.push((raw_name, safe_destination(relative, assets_dir)?));
         }
     }
     // Sin nombre, el destino es la propia carpeta de perfiles. Como en Python,
