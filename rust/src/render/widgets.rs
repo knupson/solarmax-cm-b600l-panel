@@ -10,10 +10,7 @@ use crate::{
     layout::{model::*, schema::safe_asset_path_in},
     metrics::{Value, spec_for},
 };
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 use swash::scale::{Render, ScaleContext, Source};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
@@ -28,7 +25,6 @@ pub struct DrawCtx<'a> {
 
 #[derive(Default)]
 pub struct TextRasterizer {
-    files: HashMap<PathBuf, Vec<u8>>,
     scaler: ScaleContext,
 }
 
@@ -43,11 +39,8 @@ impl TextRasterizer {
         align: &str,
         color: &str,
     ) {
-        let data = self
-            .files
-            .entry(font.cara.path.clone())
-            .or_insert_with(|| std::fs::read(&font.cara.path).unwrap_or_default());
-        let Some(face) = swash::FontRef::from_index(data, font.cara.index as usize) else {
+        let data = font.data();
+        let Some(face) = swash::FontRef::from_index(&data, font.cara.index as usize) else {
             return;
         };
         let metrics = face.metrics(&[]).scale(font.size);

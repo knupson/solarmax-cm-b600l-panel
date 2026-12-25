@@ -373,3 +373,35 @@ fn test_rect_radius_larger_than_the_box_does_not_crash() {
 fn test_rect_without_fill_or_stroke_draws_nothing() {
     assert!(bbox(&render("rect", json!({"fill":null}), None)).is_none());
 }
+
+#[test]
+fn texto_se_dibuja_aunque_el_archivo_de_fuente_se_borre_despues_de_resolver() {
+    let tmp = support::TempDir::new();
+    let copia = tmp.path().join("copia.ttf");
+    let consolas = FontResolver::default().index()["consolas"]["regular"].path.clone();
+    std::fs::copy(consolas, &copia).unwrap();
+    let fonts = FontResolver::new(vec![tmp.path().to_path_buf()]);
+    let layout = schema::build(
+        &json!({"version":1,"name":"t","designed_for":{"width":320,"height":1480},
+        "panel":{},"background":{"type":"solid","color":"#000000"},
+        "fonts":{"m":{"family":"Consolas","size":20}},"widgets":[]}),
+    )
+    .unwrap();
+    assert_eq!(fonts.resolve(layout.font_for("m"), 1.0).cara.path, copia);
+    std::fs::remove_file(&copia).unwrap();
+
+    let mut image = Pixmap::new(320, 100).unwrap();
+    image.fill(tiny_skia::Color::BLACK);
+    let history = History::new(1);
+    let mut raster = TextRasterizer::default();
+    let mut ctx = DrawCtx {
+        fonts: &fonts,
+        layout: &layout,
+        scale: 1.0,
+        assets_dir: tmp.path(),
+        history: &history,
+        raster: &mut raster,
+    };
+    widgets::draw(&mut image, &widget("label", json!({})), None, &mut ctx);
+    assert!(bbox(&image).is_some());
+}
