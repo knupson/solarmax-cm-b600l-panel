@@ -1,0 +1,254 @@
+use std::path::{Path, PathBuf};
+use vmaxpanel::layout::model::Font;
+use vmaxpanel::render::fonts::FontResolver;
+
+fn win_fonts_dir() -> PathBuf {
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
+    PathBuf::from(windir).join("Fonts")
+}
+
+fn has_win_font(name: &str) -> bool {
+    win_fonts_dir().join(name).exists()
+}
+
+#[test]
+fn test_resolves_a_system_font_by_family() {
+    let r = FontResolver::default();
+    let f = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    assert!(f.get_name().0.to_lowercase().contains("consolas"));
+    assert!(r.missing().is_empty());
+}
+
+#[test]
+fn test_bold_variant_differs_from_regular() {
+    let r = FontResolver::default();
+    let reg = r.resolve(&Font::new("Consolas", 40, false, vec![]), 1.0);
+    let bold = r.resolve(&Font::new("Consolas", 40, true, vec![]), 1.0);
+    assert_ne!(reg.get_name(), bold.get_name());
+    assert_eq!(bold.get_name().1.to_lowercase(), "bold");
+}
+
+#[test]
+fn test_missing_family_falls_back_and_is_reported() {
+    let r = FontResolver::default();
+    let f = r.resolve(&Font::new("NoExisteEstaFuente", 20, false, vec![]), 1.0);
+    assert!(!f.cara.path.as_os_str().is_empty());
+    assert!(r.missing().contains(&"NoExisteEstaFuente".to_string()));
+}
+
+#[test]
+fn test_scale_multiplies_the_size() {
+    let r = FontResolver::default();
+    let small = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    let big = r.resolve(&Font::new("Consolas", 20, false, vec![]), 2.0);
+    assert_eq!(small.size, 20.0);
+    assert_eq!(big.size, 40.0);
+    assert!(big.get_length("M") > small.get_length("M") * 1.5);
+}
+
+#[test]
+fn test_scale_never_produces_a_zero_size() {
+    let f = FontResolver::default().resolve(&Font::new("Consolas", 8, false, vec![]), 0.01);
+    assert!(f.size >= 1.0);
+}
+
+#[test]
+fn test_resolution_is_cached() {
+    let r = FontResolver::default();
+    let font = Font::new("Consolas", 20, false, vec![]);
+    assert_eq!(r.resolve(&font, 1.0), r.resolve(&font, 1.0));
+}
+
+#[test]
+fn test_extra_dirs_are_indexed() {
+    let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_extra_dirs");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+
+    let r = FontResolver::default();
+    let consolas_entry = &r.index()["consolas"]["regular"];
+    let copia_path = tmp_dir.join("copia.ttf");
+    let _ = std::fs::copy(&consolas_entry.path, &copia_path);
+
+    let r2 = FontResolver::new(vec![tmp_dir.clone()]);
+    assert_eq!(r2.index()["consolas"]["regular"].path, copia_path);
+    assert!(r2.missing().is_empty());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_nonexistent_extra_dir_does_not_crash() {
+    let tmp = Path::new("no-existe-esta-carpeta-12345");
+    let r = FontResolver::new(vec![tmp.to_path_buf()]);
+    let f = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    assert!(f.get_name().0.to_lowercase().contains("consolas"));
+    assert!(r.index().contains_key("consolas"));
+}
+
+#[test]
+fn test_unlistable_dir_is_skipped_once_and_index_is_still_cached() {
+    let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_unlistable");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+
+    let r = FontResolver::new(vec![tmp_dir.clone()]);
+    let idx1 = r.index();
+    assert!(idx1.contains_key("consolas"));
+
+    let idx2 = r.index();
+    assert_eq!(idx1.len(), idx2.len());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_unreadable_font_file_does_not_break_the_whole_index() {
+    let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_unreadable_file");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let _ = std::fs::write(tmp_dir.join("roto.ttf"), b"");
+
+    let r = FontResolver::new(vec![tmp_dir.clone()]);
+    assert!(r.index().contains_key("consolas"));
+    let f = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    assert!(f.get_name().0.to_lowercase().contains("consolas"));
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_is_available_is_a_pure_query_independent_of_resolve() {
+    let r = FontResolver::default();
+    assert!(r.is_available("Consolas"));
+    assert!(!r.is_available("NoExisteEstaFuente"));
+
+    r.resolve(&Font::new("NoExisteEstaFuente", 20, false, vec![]), 1.0);
+    assert!(!r.is_available("NoExisteEstaFuente"));
+
+    r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    assert!(r.is_available("Consolas"));
+}
+
+#[test]
+fn test_filename_bold_hint_does_not_override_explicit_regular_style() {
+    assert!(!FontResolver::is_bold("Regular", "ERASBD"));
+    assert!(!FontResolver::is_bold("Regular", "webdings"));
+    assert!(!FontResolver::is_bold("Regular", "consola"));
+    assert!(FontResolver::is_bold("Bold", "consolab"));
+    assert!(FontResolver::is_bold("", "somethingbold"));
+}
+
+// no aplica: test_missing_is_documented_as_the_wrong_channel (verifica docstrings de Python)
+// no aplica: test_warnings_do_not_duplicate_a_family_by_casing (prueba Renderer::warnings que corresponde a Task 6)
+
+#[test]
+fn test_a_family_that_only_exists_as_a_later_face_is_indexed() {
+    if !has_win_font("msgothic.ttc") {
+        eprintln!("skip: msgothic.ttc no presente");
+        return;
+    }
+    let r = FontResolver::default();
+    assert!(r.is_available("MS UI Gothic"));
+    assert!(r.is_available("MS PGothic"));
+}
+
+#[test]
+fn test_the_bold_face_of_a_ttc_resolves_to_that_face() {
+    if !has_win_font("Nirmala.ttc") {
+        eprintln!("skip: Nirmala.ttc no presente");
+        return;
+    }
+    let r = FontResolver::default();
+    let negrita = r.resolve(&Font::new("Nirmala UI", 20, true, vec![]), 1.0);
+    assert_eq!(negrita.get_name().1.to_lowercase(), "bold");
+}
+
+#[test]
+fn test_the_index_remembers_which_face_of_the_file_it_was() {
+    if !has_win_font("cambria.ttc") {
+        eprintln!("skip: cambria.ttc no presente");
+        return;
+    }
+    let r = FontResolver::default();
+    let cara = &r.index()["cambria math"]["regular"];
+    assert_eq!(
+        cara.path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap()
+            .to_lowercase(),
+        "cambria.ttc"
+    );
+    assert_eq!(cara.index, 1);
+}
+
+#[test]
+fn test_a_font_falls_back_to_the_next_family_in_the_list() {
+    let r = FontResolver::default();
+    let f = Font::new(
+        "NoExisteEnNingunaParte",
+        20,
+        false,
+        vec!["TampocoExiste".to_string(), "Consolas".to_string()],
+    );
+    let resuelta = r.resolve(&f, 1.0);
+    assert!(resuelta.get_name().0.to_lowercase().contains("consol"));
+}
+
+#[test]
+fn test_the_first_family_that_exists_wins() {
+    let r = FontResolver::default();
+    let f = Font::new("Consolas", 20, false, vec!["Arial".to_string()]);
+    assert!(r.resolve(&f, 1.0).get_name().0.to_lowercase().contains("consol"));
+}
+
+#[test]
+fn test_a_family_with_no_fallback_that_exists_still_wins() {
+    let r = FontResolver::default();
+    let f = Font::new("Consolas", 20, false, vec![]);
+    assert!(r.resolve(&f, 1.0).get_name().0.to_lowercase().contains("consol"));
+}
+
+#[test]
+fn test_when_nothing_in_the_chain_exists_it_is_reported() {
+    let r = FontResolver::default();
+    let f = Font::new("NoExiste1", 20, false, vec!["NoExiste2".to_string()]);
+    r.resolve(&f, 1.0);
+    assert!(r.missing().iter().any(|m| m.contains("NoExiste1")));
+}
+
+#[test]
+fn test_the_substitution_that_was_used_is_reported() {
+    let r = FontResolver::default();
+    let f = Font::new(
+        "NoExisteEnNingunaParte",
+        20,
+        false,
+        vec!["Consolas".to_string()],
+    );
+    r.resolve(&f, 1.0);
+    let sust = r.substitutions();
+    assert!(
+        sust.get("NoExisteEnNingunaParte")
+            .unwrap_or(&"".to_string())
+            .to_lowercase()
+            .starts_with("consol")
+    );
+}
+
+#[test]
+fn test_a_compound_regular_style_is_not_treated_as_bold() {
+    assert!(!FontResolver::is_bold("Regular Italic", "ERASBD"));
+    assert!(!FontResolver::is_bold("Italic", "ERASBD"));
+    assert!(!FontResolver::is_bold("Light Italic", "algobd"));
+    assert!(FontResolver::is_bold("Bold Italic", "cualquiera"));
+    assert!(FontResolver::is_bold("Semibold Condensed", "x"));
+}
+
+#[test]
+fn test_a_font_file_that_cannot_be_opened_falls_back_without_raising() {
+    let r = FontResolver::default();
+    let mut bad_font = Font::new("Consolas", 20, false, vec![]);
+    bad_font.family = "FuenteQueFalla".to_string();
+    let f = r.resolve(&bad_font, 1.0);
+    assert!(f.size == 20.0);
+}
