@@ -72,7 +72,12 @@ pub struct Renderer {
 }
 impl Renderer {
     pub fn new(layout: Layout, fonts: FontResolver, anchor: &Anchor) -> Self {
-        let mut out = Self {
+        let mut out = Self::sin_fondo(layout.clone(), fonts, anchor);
+        out.set_layout(layout);
+        out
+    }
+    fn sin_fondo(layout: Layout, fonts: FontResolver, anchor: &Anchor) -> Self {
+        Self {
             layout: layout.clone(),
             scale: 1.0,
             size: layout.designed_for,
@@ -86,7 +91,18 @@ impl Renderer {
             background_warnings: vec![],
             video_factory: default_video_factory(anchor),
             raster: TextRasterizer::default(),
-        };
+        }
+    }
+    /// Como `new` pero ya con la geometría del panel: arma el fondo una sola vez.
+    pub fn with_panel_size(
+        layout: Layout,
+        fonts: FontResolver,
+        anchor: &Anchor,
+        w: u32,
+        h: u32,
+    ) -> Self {
+        let mut out = Self::sin_fondo(layout.clone(), fonts, anchor);
+        out.panel_size = Some(Size::new(w as i32, h as i32));
         out.set_layout(layout);
         out
     }
@@ -240,6 +256,8 @@ pub fn to_jpeg(img: &Pixmap, rotate: u16, quality: u8) -> Vec<u8> {
     let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
     encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
     encoder.set_progressive(false);
+    // Promediar el color como libjpeg (Pillow); por defecto toma un solo píxel.
+    encoder.set_chroma_subsampling_method(jpeg_encoder::ChromaSubsamplingMethod::Average);
     encoder
         .encode(
             rgb.as_raw(),
