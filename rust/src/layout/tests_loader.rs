@@ -540,3 +540,93 @@ fn test_every_background_type_survives_a_round_trip() {
         );
     }
 }
+
+#[test]
+fn test_guardado_coincide_byte_a_byte_con_python() {
+    let vitals_path = find_profile("vitals.json");
+    let layout = load(&vitals_path).expect("debe cargar vitals.json");
+
+    let tmp = TempDir::new("save_byte_cmp");
+    let out_path = tmp.path.join("vitals_saved_rust.json");
+    save(&layout, &out_path).expect("debe guardar vitals.json");
+
+    let rust_bytes = std::fs::read(&out_path).expect("debe leer archivo guardado por rust");
+
+    let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/vitals_saved_by_python.json");
+    let py_bytes = std::fs::read(&fixture_path).expect("debe leer fixture de python");
+
+    if rust_bytes != py_bytes {
+        let rust_str = String::from_utf8_lossy(&rust_bytes);
+        let py_str = String::from_utf8_lossy(&py_bytes);
+        // Mostrar primera diferencia para diagnóstico
+        for (i, (r, p)) in rust_str.lines().zip(py_str.lines()).enumerate() {
+            if r != p {
+                panic!("Diferencia en línea {}:\nRust:   {:?}\nPython: {:?}", i + 1, r, p);
+            }
+        }
+        if rust_bytes.len() != py_bytes.len() {
+            panic!(
+                "Longitudes distintas: Rust {} bytes vs Python {} bytes (líneas: Rust {} vs Python {})",
+                rust_bytes.len(),
+                py_bytes.len(),
+                rust_str.lines().count(),
+                py_str.lines().count()
+            );
+        }
+    }
+
+    assert_eq!(rust_bytes, py_bytes);
+}
+
+#[test]
+fn test_guardado_mantiene_enteros_en_min_max_angulos() {
+    let mut raw = minimal();
+    let widgets = raw.get_mut("widgets").unwrap().as_array_mut().unwrap();
+    widgets.push(json!({
+        "id": "a",
+        "type": "arc",
+        "metric": "cpu.load",
+        "x": 100,
+        "y": 100,
+        "r": 40,
+        "thickness": 6,
+        "start_angle": 135,
+        "sweep": 270,
+        "fill": "#3987E5",
+        "track": "#242834",
+        "min": 0,
+        "max": 100
+    }));
+    widgets.push(json!({
+        "id": "g",
+        "type": "graph",
+        "metric": "cpu.load",
+        "x": 10,
+        "y": 10,
+        "w": 200,
+        "h": 60,
+        "color": "#3987E5",
+        "track": "#242834",
+        "samples": 90,
+        "min": 0,
+        "max": 100
+    }));
+
+    let layout = schema::build(&raw).unwrap();
+    let tmp = TempDir::new("save_ints");
+    let out_path = tmp.path.join("ints.json");
+    save(&layout, &out_path).unwrap();
+    let file_text = std::fs::read_to_string(&out_path).unwrap();
+
+    assert!(file_text.contains(r#""start_angle": 135"#));
+    assert!(file_text.contains(r#""sweep": 270"#));
+    assert!(file_text.contains(r#""min": 0"#));
+    assert!(file_text.contains(r#""max": 100"#));
+    assert!(!file_text.contains(r#""start_angle": 135.0"#));
+    assert!(!file_text.contains(r#""sweep": 270.0"#));
+    assert!(!file_text.contains(r#""min": 0.0"#));
+    assert!(!file_text.contains(r#""max": 100.0"#));
+}
+
+

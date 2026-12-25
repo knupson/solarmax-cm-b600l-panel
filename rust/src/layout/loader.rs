@@ -168,6 +168,14 @@ fn background_to_dict(bg: &Background) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
+fn num_or_int(v: f64) -> serde_json::Value {
+    if v.fract() == 0.0 && v.abs() <= i64::MAX as f64 {
+        serde_json::json!(v as i64)
+    } else {
+        serde_json::json!(v)
+    }
+}
+
 fn widget_to_dict(widget: &Widget) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     match widget {
@@ -219,10 +227,10 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("fill".to_string(), serde_json::json!(w.fill));
             map.insert("track".to_string(), serde_json::json!(w.track));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Arc(w) => {
@@ -233,15 +241,15 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("metric".to_string(), serde_json::json!(w.metric));
             map.insert("r".to_string(), serde_json::json!(w.r));
             map.insert("thickness".to_string(), serde_json::json!(w.thickness));
-            map.insert("start_angle".to_string(), serde_json::json!(w.start_angle));
-            map.insert("sweep".to_string(), serde_json::json!(w.sweep));
+            map.insert("start_angle".to_string(), num_or_int(w.start_angle));
+            map.insert("sweep".to_string(), num_or_int(w.sweep));
             map.insert("fill".to_string(), serde_json::json!(w.fill));
             map.insert("track".to_string(), serde_json::json!(w.track));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Graph(w) => {
@@ -256,10 +264,10 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("track".to_string(), serde_json::json!(w.track));
             map.insert("samples".to_string(), serde_json::json!(w.samples));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Image(w) => {
@@ -404,6 +412,8 @@ pub fn save_raw(raw: &serde_json::Value, path: impl AsRef<Path>) -> std::io::Res
     let tmp = PathBuf::from(format!("{}.{}.{}.tmp", p.display(), pid, seq));
 
     let content = dumps_layout(raw);
+    #[cfg(windows)]
+    let content = content.replace("\r\n", "\n").replace('\n', "\r\n");
     if let Err(e) = std::fs::write(&tmp, content) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
