@@ -263,3 +263,15 @@ fn test_names_come_from_the_english_records_not_the_first_language() {
     let cara = Cara::new(win_fonts_dir().join("tahomabd.ttf"), 0);
     assert_eq!(cara.get_name(), ("Tahoma".to_string(), "Bold".to_string()));
 }
+
+// sorted(Path) de Python ignora mayúsculas en Windows: gil_____ va antes que gili____.
+#[test]
+fn test_files_are_scanned_case_insensitively_like_python() {
+    if !has_win_font("GIL_____.TTF") || !has_win_font("GILI____.TTF") {
+        eprintln!("skip: Gill Sans MT no presente");
+        return;
+    }
+    let cara = FontResolver::default().index()["gill sans mt"]["regular"].clone();
+    let nombre = cara.path.file_name().unwrap().to_string_lossy().to_lowercase();
+    assert_eq!(nombre, "gil_____.ttf");
+}

@@ -18,6 +18,12 @@ fn stem_de(path: &Path) -> String {
         .to_string()
 }
 
+/// Orden de `sorted(Path)` en Windows: sin distinguir mayúsculas. Decide qué archivo gana
+/// un hueco familia/variante.
+fn orden_de_windows(path: &PathBuf) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
 fn be16(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
 }
@@ -311,7 +317,7 @@ impl FontResolver {
             };
 
             let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-            paths.sort();
+            paths.sort_by_cached_key(orden_de_windows);
 
             for path in paths {
                 if !path.is_file() {
@@ -425,7 +431,7 @@ impl FontResolver {
             if b.is_dir() {
                 if let Ok(entries) = std::fs::read_dir(b) {
                     let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-                    paths.sort();
+                    paths.sort_by_cached_key(orden_de_windows);
                     for p in paths {
                         if p.is_file() {
                             let ext = p
