@@ -7,3 +7,5 @@ pub mod status;
 pub mod logsetup;
 pub mod providers;
 pub mod render;
+pub mod bundle;
+pub mod install;
