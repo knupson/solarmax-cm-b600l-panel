@@ -1,11 +1,12 @@
 //! Composición compartida por el motor y la vista previa del editor.
 
 use super::{
+    background::{BackgroundSource, FrameSource, VideoFactory, default_video_factory},
     fonts::FontResolver,
-    widgets::{self, DrawCtx, TextRasterizer, parse_color},
+    widgets::{self, DrawCtx, TextRasterizer},
 };
 use crate::{
-    layout::{model::*, schema::safe_asset_path_in},
+    layout::model::*,
     metrics::{Sample, Value},
     paths::Anchor,
 };
@@ -54,124 +55,6 @@ impl Default for History {
     }
 }
 
-// La Task 7 puede conectar fondos animados sin cambiar el dibujo de widgets.
-pub trait FrameSource: Send {
-    fn frame(&mut self, t: f64) -> Pixmap;
-    fn warnings(&self) -> Vec<String>;
-    fn close(&mut self) {}
-}
-
-struct StaticBackground {
-    frame: Pixmap,
-    warnings: Vec<String>,
-}
-impl FrameSource for StaticBackground {
-    fn frame(&mut self, _t: f64) -> Pixmap {
-        self.frame.clone()
-    }
-    fn warnings(&self) -> Vec<String> {
-        self.warnings.clone()
-    }
-}
-impl StaticBackground {
-    fn new(bg: &Background, size: Size, assets: &std::path::Path) -> Self {
-        let mut frame =
-            Pixmap::new(size.width as u32, size.height as u32).expect("tamaño de panel inválido");
-        let rgb = parse_color(&bg.color);
-        frame.fill(tiny_skia::Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255));
-        let mut warnings = vec![];
-        match bg.type_.as_str() {
-            "gradient" => {
-                let mut stops = bg.stops.clone();
-                stops.sort_by(|a, b| a.at.total_cmp(&b.at));
-                if stops.len() >= 2 {
-                    let vertical = (45.0..135.0).contains(&bg.angle.rem_euclid(180.0));
-                    let n = if vertical { size.height } else { size.width };
-                    for y in 0..size.height {
-                        for x in 0..size.width {
-                            let t = if vertical { y } else { x } as f64 / (n - 1).max(1) as f64;
-                            let c = if t <= stops[0].at {
-                                parse_color(&stops[0].color)
-                            } else if t >= stops.last().unwrap().at {
-                                parse_color(&stops.last().unwrap().color)
-                            } else {
-                                let pair = stops
-                                    .windows(2)
-                                    .find(|ab| ab[0].at <= t && t <= ab[1].at)
-                                    .unwrap();
-                                let (a, b) =
-                                    (parse_color(&pair[0].color), parse_color(&pair[1].color));
-                                let span = pair[1].at - pair[0].at;
-                                let k = (t - pair[0].at) / if span == 0.0 { 1.0 } else { span };
-                                std::array::from_fn(|i| {
-                                    (a[i] as f64 + (b[i] as f64 - a[i] as f64) * k)
-                                        .round_ties_even() as u8
-                                })
-                            };
-                            let idx = (y as usize * size.width as usize + x as usize) * 4;
-                            frame.data_mut()[idx..idx + 3].copy_from_slice(&c);
-                        }
-                    }
-                }
-            }
-            "image" => {
-                match bg
-                    .src
-                    .as_deref()
-                    .and_then(|src| safe_asset_path_in(src, assets))
-                    .and_then(|p| image::open(p).ok())
-                {
-                    Some(src) => {
-                        let (tw, th) = (size.width as u32, size.height as u32);
-                        let src = src.to_rgb8();
-                        let (w, h) = if bg.fit == "stretch" {
-                            (tw, th)
-                        } else {
-                            let ratios = (
-                                tw as f64 / src.width() as f64,
-                                th as f64 / src.height() as f64,
-                            );
-                            let k = if bg.fit == "cover" {
-                                ratios.0.max(ratios.1)
-                            } else {
-                                ratios.0.min(ratios.1)
-                            };
-                            (
-                                (src.width() as f64 * k).round_ties_even().max(1.) as u32,
-                                (src.height() as f64 * k).round_ties_even().max(1.) as u32,
-                            )
-                        };
-                        let scaled = image::imageops::resize(
-                            &src,
-                            w,
-                            h,
-                            image::imageops::FilterType::Lanczos3,
-                        );
-                        let (ox, oy) = (
-                            (tw as i64 - w as i64).div_euclid(2),
-                            (th as i64 - h as i64).div_euclid(2),
-                        );
-                        for (x, y, c) in scaled.enumerate_pixels() {
-                            let (x, y) = (ox + x as i64, oy + y as i64);
-                            if x >= 0 && y >= 0 && x < tw as i64 && y < th as i64 {
-                                let idx = (y as usize * tw as usize + x as usize) * 4;
-                                frame.data_mut()[idx..idx + 3].copy_from_slice(&c.0);
-                            }
-                        }
-                    }
-                    None => warnings.push(format!("could not open the background {:?}", bg.src)),
-                }
-            }
-            "solid" => {}
-            _ => warnings.push(format!(
-                "background {:?}: pendiente de Task 7; se usa color sólido",
-                bg.type_
-            )),
-        }
-        Self { frame, warnings }
-    }
-}
-
 pub struct Renderer {
     pub layout: Layout,
     pub scale: f64,
@@ -184,6 +67,7 @@ pub struct Renderer {
     exact_fit: bool,
     background: Option<Box<dyn FrameSource>>,
     background_warnings: Vec<String>,
+    video_factory: VideoFactory,
     raster: TextRasterizer,
 }
 impl Renderer {
@@ -200,6 +84,7 @@ impl Renderer {
             exact_fit: true,
             background: None,
             background_warnings: vec![],
+            video_factory: default_video_factory(anchor),
             raster: TextRasterizer::default(),
         };
         out.set_layout(layout);
@@ -229,12 +114,19 @@ impl Renderer {
             self.fonts.resolve(font, self.scale as f32);
         }
         self.background_warnings.clear();
-        self.background = Some(Box::new(StaticBackground::new(
+        self.background = Some(Box::new(BackgroundSource::with_factory(
             &layout.background,
             self.size,
-            &self.assets_dir,
+            self.assets_dir.clone(),
+            self.video_factory.clone(),
         )));
         self.layout = layout;
+    }
+    /// Cambia cómo se abren los fondos de video (tests, o esperar el primer cuadro en
+    /// `--save`) y rearma el fondo.
+    pub fn set_video_factory(&mut self, factory: VideoFactory) {
+        self.video_factory = factory;
+        self.set_layout(self.layout.clone());
     }
     pub fn set_panel_size(&mut self, w: u32, h: u32) {
         self.panel_size = Some(Size::new(w as i32, h as i32));
