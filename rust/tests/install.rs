@@ -264,7 +264,7 @@ fn test_a_denied_registration_says_it_needs_admin() {
     assert!(l.join(" ").contains("administrador"));
 }
 fn stop(
-    processes: Vec<(u32, Option<String>)>,
+    processes: Vec<install::Process>,
     kill: bool,
     task_code: i32,
 ) -> (i32, Vec<String>, Vec<u32>, Vec<Vec<String>>) {
@@ -285,8 +285,10 @@ fn stop(
     );
     (c, l, killed, r.calls)
 }
-fn proc(pid: u32, line: &str) -> (u32, Option<String>) {
-    (pid, Some(line.into()))
+fn proc(pid: u32, line: &str) -> install::Process {
+    let first = line.split_whitespace().next().unwrap_or("");
+    let image = first.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+    (pid, image, Some(line.into()))
 }
 #[test]
 fn test_stopping_stops_the_task_and_kills_the_processes() {
@@ -328,7 +330,7 @@ fn test_stopping_does_not_touch_an_unrelated_python() {
 // no aplica: test_the_cli_has_a_stop_flag; despacho CLI de la Task 11.
 #[test]
 fn test_a_process_it_cannot_inspect_is_reported_not_ignored() {
-    let (c, l, _, _) = stop(vec![(999, None)], true, 0);
+    let (c, l, _, _) = stop(vec![(999, "python.exe".into(), None)], true, 0);
     assert_eq!(c, 0);
     let s = l.join(" ");
     assert!(s.contains("administrador"));
@@ -532,23 +534,53 @@ fn parar_reconoce_python_y_rust() {
 }
 
 #[test]
-fn reconoce_rust_por_el_ejecutable_y_no_por_un_argumento_ajeno() {
+fn reconoce_rust_por_el_nombre_de_imagen_aunque_el_comando_no_tenga_extension() {
     for line in [
+        "vmaxpanel  --bandeja",
+        r".\vmaxpanel --bandeja",
         r#""C:\Games & Things\VMAXPANEL.EXE" --bandeja"#,
-        r"C:\panel\vmaxpanel.exe --editor",
-        "vmaxpanel.exe --stop",
     ] {
-        assert!(install::es_mio(line));
+        assert!(install::es_mio("VMaxPanel.exe", Some(line)), "{line}");
     }
-    for line in [
-        "notepad.exe vmaxpanel.exe",
-        r#"notepad.exe "C:\panel\vmaxpanel.exe""#,
-        "otro-vmaxpanel.exe --bandeja",
+    assert!(install::es_mio("vmaxpanel.exe", None));
+    for (image, line) in [
+        ("pythonw.exe", "pythonw -m vmaxpanel.tray"),
+        ("python3.13.exe", "python -m vmaxpanel"),
+        ("powershell.exe", r"powershell -File x\sensors.ps1"),
+        ("pwsh.exe", "pwsh -File vmaxpanel/sensors.ps1"),
     ] {
-        assert!(!install::es_mio(line));
+        assert!(install::es_mio(image, Some(line)), "{line}");
     }
 }
-
+#[test]
+fn un_editor_que_menciona_vmaxpanel_no_es_nuestro() {
+    for (image, line) in [
+        ("notepad.exe", "notepad.exe vmaxpanel.exe"),
+        ("notepad.exe", r#"notepad.exe "C:\panel\vmaxpanel.exe""#),
+        ("Code.exe", r"code.exe E:\repo\vmaxpanel\sensors.ps1"),
+        ("Code.exe", "code.exe -m vmaxpanel.tray"),
+        ("otro-vmaxpanel.exe", "otro-vmaxpanel.exe --bandeja"),
+        ("python.exe", "python.exe otra_cosa.py"),
+    ] {
+        assert!(!install::es_mio(image, Some(line)), "{image}: {line}");
+    }
+    assert!(!install::es_mio("notepad.exe", None));
+}
+#[test]
+fn parar_mata_la_bandeja_lanzada_sin_extension_y_nunca_a_si_mismo() {
+    let tray = |pid, line: Option<&str>| (pid, "vmaxpanel.exe".to_string(), line.map(String::from));
+    let (_, _, k, _) = stop(
+        vec![
+            tray(11, Some("vmaxpanel  --bandeja")),
+            tray(12, Some(r".\vmaxpanel --bandeja")),
+            tray(13, None),
+            tray(std::process::id(), Some("vmaxpanel --parar")),
+        ],
+        true,
+        0,
+    );
+    assert_eq!(k, [11, 12, 13]);
+}
 #[test]
 fn servicios_ring0_usa_runner_inyectado_y_filtra_lineas_invalidas() {
     let services = install::servicios_ring0(&mut |argv| {

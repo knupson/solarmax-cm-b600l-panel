@@ -16,7 +16,8 @@ pub const COMO_SENSORES: &str = "Opcional. Sin la DLL el panel funciona: reloj, 
 pub const EN_USO: &str = "El puerto está en uso: otro proceso ya lo tiene (la bandeja o LCD Control). Cerrá el que sobre; sólo uno puede manejar el panel a la vez.";
 pub type RunnerResult = (i32, String);
 pub type Service = (String, String, String);
-pub type Process = (u32, Option<String>);
+/// PID, nombre de imagen y línea de comandos (`None` si no se pudo leer).
+pub type Process = (u32, String, Option<String>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chequeo {
@@ -504,14 +505,21 @@ pub fn desinstalar(runner: &mut impl FnMut(&[String]) -> RunnerResult) -> Runner
         vec![format!("schtasks falló (código {code}): {}", output.trim())],
     )
 }
-pub fn es_mio(linea: &str) -> bool {
-    let lower = linea.to_lowercase();
-    let trimmed = lower.trim_start();
-    let executable = if let Some(quoted) = trimmed.strip_prefix('"') {
-        quoted.split('"').next().unwrap_or("")
-    } else {
-        trimmed.split_whitespace().next().unwrap_or("")
-    };
+/// Decide por el nombre de imagen: `vmaxpanel  --bandeja` desde cmd no trae la
+/// extensión en la línea de comandos. Las marcas de Python sólo valen para
+/// intérpretes, así un editor con un archivo del panel abierto no cuenta.
+pub fn es_mio(imagen: &str, linea: Option<&str>) -> bool {
+    let imagen = imagen.to_lowercase();
+    if imagen == "vmaxpanel.exe" {
+        return true;
+    }
+    if !["python", "powershell", "pwsh"]
+        .iter()
+        .any(|prefix| imagen.starts_with(prefix))
+    {
+        return false;
+    }
+    let linea = linea.unwrap_or("").to_lowercase();
     [
         "vmaxpanel.tray",
         "-m vmaxpanel",
@@ -520,8 +528,7 @@ pub fn es_mio(linea: &str) -> bool {
         "sensors.ps1",
     ]
     .iter()
-    .any(|m| lower.contains(m))
-        || executable.rsplit(['\\', '/']).next() == Some("vmaxpanel.exe")
+    .any(|m| linea.contains(m))
 }
 pub fn parar(
     runner: &mut impl FnMut(&[String]) -> RunnerResult,
@@ -539,18 +546,18 @@ pub fn parar(
     let mut killed = 0;
     let mut opaque = Vec::new();
     let mut stubborn = Vec::new();
-    for (pid, line) in listar() {
+    for (pid, image, line) in listar() {
         // El PID identifica al llamador independientemente del alias --parar/--stop.
         if pid == std::process::id() {
             continue;
         }
-        let Some(line) = line else {
-            opaque.push(pid.to_string());
-            continue;
-        };
-        if !es_mio(&line) {
+        if !es_mio(&image, line.as_deref()) {
+            if line.is_none() {
+                opaque.push(pid.to_string());
+            }
             continue;
         }
+        let line = line.unwrap_or(image);
         if matar(pid) {
             killed += 1;
             lines.push(format!(
@@ -680,7 +687,7 @@ pub fn listar_sistema() -> Vec<Process> {
                     .join(" "),
             )
         };
-        processes.push((pid.as_u32(), line));
+        processes.push((pid.as_u32(), name, line));
     }
     processes
 }
