@@ -630,13 +630,9 @@ fn abrir_con_shell(ruta: &Path) {
     if win::shell_open(ruta) {
         return;
     }
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/c", "start", ""]).arg(ruta);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // sin ventana
-    if let Err(e) = cmd.spawn() {
-        decir_real(true, &format!("could not open {}: {e}", ruta.display()));
-    }
+    // Python cae a `cmd /c start`, pero cmd reinterpreta `&` y `^` del nombre del archivo y
+    // el proceso corre elevado: sin respaldo por shell, sólo el aviso.
+    decir_real(true, &format!("could not open {}", ruta.display()));
 }
 
 /// `--bandeja`: el `main` de `tray.py`. El log ya lo redirigió el CLI.
