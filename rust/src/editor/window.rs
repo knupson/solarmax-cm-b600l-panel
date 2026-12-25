@@ -12,6 +12,7 @@ use eframe::egui::{
     Layout, Modifiers, Panel, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind,
     TextEdit, Ui, pos2, vec2,
 };
+use eframe::egui::style::ScrollStyle;
 use image::RgbImage;
 use serde_json::Value as Json;
 
@@ -74,6 +75,8 @@ pub struct Aplicacion {
     /// Esquina del cuadro en pantalla y área visible de la vista previa (último cuadro).
     pub origen: Pos2,
     pub vista: Rect,
+    /// La vista previa entera, barras incluidas.
+    pub area: Rect,
     pub desplazamiento: egui::Vec2,
     titulo: String,
     medida: bool,
@@ -100,6 +103,7 @@ impl Aplicacion {
             pendiente_scroll: None,
             origen: Pos2::ZERO,
             vista: Rect::NOTHING,
+            area: Rect::NOTHING,
             desplazamiento: egui::Vec2::ZERO,
             titulo: String::new(),
             medida: false,
@@ -697,6 +701,10 @@ impl Aplicacion {
         if let Some(o) = self.pendiente_scroll.take() {
             area = area.scroll_offset(o);
         }
+        // Barra sólida: ocupa su lugar y queda fuera de `inner_rect`. Flotante, se dibuja
+        // sobre la vista y arrastrarla arrastraba también el widget de abajo.
+        ui.spacing_mut().scroll = ScrollStyle::solid();
+        self.area = ui.available_rect_before_wrap();
         let salida = area.show(ui, |ui| {
             // Angosto va centrado; ampliado no hay margen.
             let ancho = tam.x.max(ui.available_width());

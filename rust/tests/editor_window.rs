@@ -952,3 +952,63 @@ fn a_click_that_misses_leaves_pointer_free() {
     p.soltar(p.centro());
     assert_eq!(x(&p.app.ed, "cpu-load"), x0, "arrastrar desde fuera no mueve nada");
 }
+
+// --- barras de desplazamiento ---
+
+/// Zoom 2x y la ventana a una altura que deja `wid` justo detrás del borde inferior (o
+/// derecho) de la vista, que es donde va la barra flotante.
+fn arrastrar_barra(horizontal: bool) {
+    let mut p = Pantalla::nueva();
+    let wid = if horizontal { "cpu-temp" } else { "cpu-bar" };
+    p.app.ed.zoom_a(2.0);
+    p.cuadros(3);
+    let c = p.app.ed.state.widget_bbox(wid).unwrap();
+    let medio = (c.1 + c.3) as f32; // centro en y, ya a 2x
+    let punto = if horizontal {
+        let alto = p.tam.y + (medio + 3.0 - p.app.area.height());
+        p.tam.y = alto;
+        p.cuadros(4);
+        pos2(p.app.vista.min.x + 2.0 * c.0 as f32 + 8.0, p.app.area.max.y - 3.0)
+    } else {
+        p.tam.y = 900.0;
+        p.cuadros(4);
+        let c2 = p.app.vista.center();
+        for _ in 0..40 {
+            if p.app.a_pantalla(c.0, (c.1 + c.3) / 2).y < p.app.vista.min.y + 120.0 {
+                break;
+            }
+            p.rueda(c2, -0.5, Modifiers::NONE);
+        }
+        pos2(p.app.area.max.x - 3.0, p.app.a_pantalla(c.0, (c.1 + c.3) / 2).y)
+    };
+    let debajo = p.app.a_panel(punto);
+    assert!(
+        debajo.0 >= c.0 && debajo.0 <= c.2 && debajo.1 >= c.1 && debajo.1 <= c.3,
+        "el punto {debajo:?} no cae sobre {wid} {c:?}"
+    );
+    let antes = p.app.ed.state.raw.clone();
+    let scroll = p.app.desplazamiento;
+    let destino = punto + if horizontal { vec2(100.0, 0.0) } else { vec2(0.0, 100.0) };
+
+    p.apretar(punto);
+    p.cuadro(vec![Event::PointerMoved(destino)], Modifiers::NONE);
+    p.cuadros(2);
+    p.soltar(destino);
+
+    assert_eq!(p.app.ed.state.raw, antes, "arrastrar la barra movió un widget");
+    assert!(!p.app.ed.state.dirty);
+    assert!(!p.app.ed.state.undo(), "quedó una entrada de deshacer");
+    let d = p.app.desplazamiento - scroll;
+    // Un clic fuera del tirador salta hasta ahí: el sentido depende de dónde estaba.
+    assert!(if horizontal { d.x } else { d.y }.abs() > 20.0, "la barra no desplazó: {d:?}");
+}
+
+#[test]
+fn dragging_the_horizontal_scrollbar_does_not_drag_the_widget_underneath() {
+    arrastrar_barra(true);
+}
+
+#[test]
+fn dragging_the_vertical_scrollbar_does_not_drag_the_widget_underneath() {
+    arrastrar_barra(false);
+}
