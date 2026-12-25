@@ -54,7 +54,11 @@ fn recorte(frame: &Pixmap, area: [i32; 4]) -> Rgb {
     for y in area[1].max(0)..area[3].min(frame.height() as i32) {
         for x in area[0].max(0)..area[2].min(frame.width() as i32) {
             let p = pixels[(y * frame.width() as i32 + x) as usize].demultiply();
-            out.put_pixel(x as u32, y as u32, image::Rgb([p.red(), p.green(), p.blue()]));
+            out.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgb([p.red(), p.green(), p.blue()]),
+            );
         }
     }
     out
@@ -65,7 +69,10 @@ fn rgb(frame: &Pixmap) -> Rgb {
 }
 
 fn distinto(a: &Rgb, b: &Rgb, x: i32, y: i32) -> bool {
-    let (p, q) = (a.get_pixel(x as u32, y as u32), b.get_pixel(x as u32, y as u32));
+    let (p, q) = (
+        a.get_pixel(x as u32, y as u32),
+        b.get_pixel(x as u32, y as u32),
+    );
     (0..3).any(|c| p[c].abs_diff(q[c]) > TINTA)
 }
 
@@ -116,7 +123,13 @@ fn caja(w: &Widget, layout: &Layout, fonts: &FontResolver, sample: &Sample) -> [
         [x0, y, x0 + ancho, y + (font.size * 1.35).ceil() as i32]
     };
     let [x0, y0, x1, y1] = match w {
-        Widget::Text(w) => texto(w.x, w.y, &w.font, &w.align, widgets::format_value(w, sample.get(&w.metric))),
+        Widget::Text(w) => texto(
+            w.x,
+            w.y,
+            &w.font,
+            &w.align,
+            widgets::format_value(w, sample.get(&w.metric)),
+        ),
         Widget::Label(w) => texto(w.x, w.y, &w.font, &w.align, w.text.clone()),
         Widget::Bar(w) => [w.x, w.y, w.x + w.w + 1, w.y + w.h + 1],
         Widget::Arc(w) => [w.x - w.r, w.y - w.r, w.x + w.r + 1, w.y + w.r + 1],
@@ -282,7 +295,9 @@ fn generar_frames_de_paridad() {
     for name in PERFILES {
         let p = Paridad::new(name);
         // El PNG se guarda sin rotación, como --save en Python.
-        p.completo.save_png(out.join(format!("{name}.png"))).unwrap();
+        p.completo
+            .save_png(out.join(format!("{name}.png")))
+            .unwrap();
         let means = p.medias(&p.completo);
         assert!(
             means.iter().all(|m| *m <= 15.0),
@@ -317,8 +332,7 @@ fn el_control_de_paridad_rechaza_frames_con_widgets_de_menos() {
 
         // Falta una clase entera de widgets: se señala cada una de las barras.
         let sin_barras = render_sin(|w| matches!(w, Widget::Bar(_)));
-        let detectados: HashSet<String> =
-            p.fallas(&sin_barras).into_iter().map(|f| f.0).collect();
+        let detectados: HashSet<String> = p.fallas(&sin_barras).into_iter().map(|f| f.0).collect();
         for w in &p.layout.widgets {
             if matches!(w, Widget::Bar(_)) {
                 assert!(detectados.contains(w.id()), "{name}: no detecta {}", w.id());
