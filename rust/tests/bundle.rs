@@ -477,3 +477,81 @@ fn secuencia_vacia_se_reporta_y_fuentes_se_deduplican_sin_distinguir_mayusculas(
     assert!(info.assets.is_empty());
     assert_eq!(info.fonts, ["Consolas"]);
 }
+
+fn zip_con_profile_file(e: &Entorno, profile_file: &str) {
+    zip_at(
+        &e.zip,
+        &[
+            ("perfil.json", serde_json::to_vec(&minimal()).unwrap()),
+            (
+                "bundle.json",
+                serde_json::to_vec(&json!({"profile_file": profile_file})).unwrap(),
+            ),
+        ],
+    );
+}
+fn importar_en_p2(e: &Entorno, si_existe: &str) -> Result<bundle::ImportInfo, bundle::BundleError> {
+    bundle::import_bundle(&e.zip, &e.root.join("p2"), &e.root.join("a2"), si_existe)
+}
+fn hijos(dir: &Path) -> Vec<String> {
+    let mut v: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn un_profile_file_sin_nombre_nunca_escribe_fuera_de_la_carpeta_de_perfiles() {
+    for name in [".", "./", "/", "C:"] {
+        let e = Entorno::new();
+        fs::create_dir(e.root.join("p2")).unwrap();
+        zip_con_profile_file(&e, name);
+        let antes = hijos(&e.root);
+        assert!(importar_en_p2(&e, "fallar").is_err(), "{name}");
+        assert!(importar_en_p2(&e, "pisar").is_err(), "{name}");
+        assert_eq!(hijos(&e.root), antes, "{name}");
+        // Python: _nombre_libre(profiles_dir, profiles_dir.name)
+        let info = importar_en_p2(&e, "renombrar").unwrap();
+        assert_eq!(info.profile.file_name().unwrap(), "p2-2", "{name}");
+        assert_eq!(hijos(&e.root.join("p2")), ["p2-2"], "{name}");
+        assert!(!e.root.join("p2-2").exists(), "{name}");
+    }
+}
+
+#[test]
+fn un_profile_file_sin_nombre_falla_si_la_carpeta_de_perfiles_no_existe() {
+    for si_existe in ["fallar", "renombrar", "pisar"] {
+        let e = Entorno::new();
+        zip_con_profile_file(&e, ".");
+        let antes = hijos(&e.root);
+        assert!(importar_en_p2(&e, si_existe).is_err(), "{si_existe}");
+        assert!(!e.root.join("p2").is_file(), "{si_existe}");
+        assert!(!e.root.join("p2-2").exists(), "{si_existe}");
+        let despues: Vec<_> = hijos(&e.root)
+            .into_iter()
+            .filter(|n| n != "p2" && n != "a2")
+            .collect();
+        assert_eq!(despues, antes, "{si_existe}");
+    }
+}
+
+#[test]
+fn el_nombre_del_perfil_se_calcula_como_path_name_de_python() {
+    for name in ["x/", "x/.", "x//", r"a\x\", "C:x"] {
+        let e = Entorno::new();
+        fs::create_dir(e.root.join("p2")).unwrap();
+        zip_con_profile_file(&e, name);
+        importar_en_p2(&e, "renombrar").unwrap();
+        importar_en_p2(&e, "renombrar").unwrap();
+        assert_eq!(hijos(&e.root.join("p2")), ["x", "x-2"], "{name}");
+        assert!(!e.root.join("p2-2").exists(), "{name}");
+    }
+    for name in ["..", "x/.."] {
+        let e = Entorno::new();
+        zip_con_profile_file(&e, name);
+        assert!(importar_en_p2(&e, "renombrar").is_err(), "{name}");
+        assert!(!e.root.join("p2").exists(), "{name}");
+    }
+}

@@ -298,6 +298,18 @@ fn free_name(path: &Path) -> Result<PathBuf, BundleError> {
         path.display()
     )))
 }
+/// `Path(nombre).name` de pathlib en Windows: sin unidad, sin barras finales ni
+/// segmentos ".". Vacío para ".", "/" o "C:".
+fn python_name(name: &str) -> String {
+    let clean = name.replace('\\', "/");
+    let mut chars = clean.chars();
+    let has_drive = chars.next().is_some() && chars.next() == Some(':');
+    let rest = if has_drive { chars.as_str() } else { &clean };
+    rest.split('/')
+        .rfind(|s| !s.is_empty() && *s != ".")
+        .unwrap_or("")
+        .to_string()
+}
 fn write_atomic(
     dest: &Path,
     data: &[u8],
@@ -399,13 +411,13 @@ pub fn import_bundle_with(
         json!({})
     };
     let fallback = format!("{}.json", raw["name"].as_str().unwrap_or("perfil"));
-    let profile_name = manifest["profile_file"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&fallback)
-        .replace('\\', "/");
-    let mut dest_profile =
-        safe_destination(profile_name.rsplit('/').next().unwrap_or(""), profiles_dir)?;
+    let profile_name = python_name(
+        manifest["profile_file"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback),
+    );
+    let mut dest_profile = safe_destination(&profile_name, profiles_dir)?;
     let mut planned = Vec::new();
     for name in names {
         review_name(&name)?;
@@ -416,6 +428,16 @@ pub fn import_bundle_with(
             planned.push((name.clone(), safe_destination(relative, assets_dir)?));
         }
     }
+    // Sin nombre, el destino es la propia carpeta de perfiles. Como en Python,
+    // sólo "renombrar" sobre una carpeta existente llega a escribir, y lo hace
+    // adentro: cualquier otra cosa escribiría al lado.
+    let is_folder = profile_name.is_empty();
+    if is_folder && !dest_profile.is_dir() {
+        return Err(BundleError(format!(
+            "could not write {}: the bundle gives no file name",
+            dest_profile.display()
+        )));
+    }
     if dest_profile.exists() {
         match options.si_existe {
             "fallar" => {
@@ -425,7 +447,19 @@ pub fn import_bundle_with(
                     profiles_dir.display()
                 )));
             }
+            "renombrar" if is_folder => {
+                let own = dest_profile.file_name().ok_or_else(|| {
+                    BundleError("could not write: the bundle gives no file name".into())
+                })?;
+                dest_profile = free_name(&dest_profile.join(own))?;
+            }
             "renombrar" => dest_profile = free_name(&dest_profile)?,
+            _ if is_folder => {
+                return Err(BundleError(format!(
+                    "could not write {}: it is a folder",
+                    dest_profile.display()
+                )));
+            }
             _ => (),
         }
     }
