@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tiny_skia::Pixmap;
 
 use crate::layout::loader::{ProfileStore, Reload};
@@ -28,21 +28,26 @@ use crate::transport::{LinkError, PanelLink};
 pub trait Clock: Send + Sync {
     fn time(&self) -> f64;
     fn sleep(&self, s: f64);
+    /// Corta la espera en curso o, si no hay ninguna, la próxima. Sólo una.
+    fn interrupt(&self) {}
 }
 
 /// Reloj monótono cuyo sueño se puede cortar, para que "Salir" no espere el backoff.
 pub struct RealClock {
     origen: Instant,
-    cortar: Mutex<bool>,
-    aviso: Condvar,
+    cortar: AtomicBool,
 }
+
+// `thread::sleep` usa el temporizador de alta resolución; las esperas sobre un
+// `Condvar` se redondean en Windows al tick de 15,6 ms y bajan los fps. La tajada
+// acota cuánto tarda en verse una interrupción.
+const TAJADA: Duration = Duration::from_millis(10);
 
 impl Default for RealClock {
     fn default() -> Self {
         Self {
             origen: Instant::now(),
-            cortar: Mutex::new(false),
-            aviso: Condvar::new(),
+            cortar: AtomicBool::new(false),
         }
     }
 }
@@ -52,14 +57,6 @@ impl RealClock {
         Self::default()
     }
 
-    pub fn interrupt(&self) {
-        *trabar(&self.cortar) = true;
-        self.aviso.notify_all();
-    }
-
-    pub fn reset(&self) {
-        *trabar(&self.cortar) = false;
-    }
 }
 
 impl Clock for RealClock {
@@ -68,12 +65,22 @@ impl Clock for RealClock {
     }
 
     fn sleep(&self, s: f64) {
-        if s > 0.0 {
-            let guard = trabar(&self.cortar);
-            let _ = self
-                .aviso
-                .wait_timeout_while(guard, Duration::from_secs_f64(s), |cortar| !*cortar);
+        if s <= 0.0 {
+            return;
         }
+        let fin = Instant::now() + Duration::from_secs_f64(s);
+        // `swap` consume el aviso: las esperas siguientes vuelven a ser enteras.
+        while !self.cortar.swap(false, Ordering::SeqCst) {
+            let resta = fin.saturating_duration_since(Instant::now());
+            if resta.is_zero() {
+                break;
+            }
+            std::thread::sleep(resta.min(TAJADA));
+        }
+    }
+
+    fn interrupt(&self) {
+        self.cortar.store(true, Ordering::SeqCst);
     }
 }
 
@@ -156,7 +163,8 @@ struct Vista {
     profile: Option<String>,
     fps: Option<f64>,
     resolution: BTreeMap<String, String>,
-    unavailable: BTreeMap<String, String>,
+    // `Map` conserva el orden de inserción (preserve_order).
+    unavailable: Map<String, Value>,
     warnings: Vec<String>,
     frames: u64,
     reconnects: u64,
@@ -215,11 +223,14 @@ impl Engine {
 
     // --- ciclo de vida ---
 
+    /// No espera al backoff de reconexión (hasta 10 s): lo corta.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.clock.interrupt();
     }
 
-    /// Para pedir la parada sin tener una referencia al motor.
+    /// Para pedir la parada sin tener una referencia al motor. No corta la espera
+    /// en curso: para eso está `stop()`.
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         self.stop.clone()
     }
@@ -261,7 +272,14 @@ impl Engine {
         let resolution = core.registry.resolution();
         // El Registry no puede enumerar las familias (fan.9.rpm, vol.Z.free): las
         // que el layout usa y nadie sirve sólo se saben acá.
-        let mut unavailable = core.registry.unavailable();
+        // Como en Python: primero lo del registro y después lo que agrega el
+        // layout, en el orden de sus widgets.
+        let mut unavailable: Map<String, Value> = core
+            .registry
+            .unavailable()
+            .into_iter()
+            .map(|(mid, motivo)| (mid, motivo.into()))
+            .collect();
         for w in layout.iter().flat_map(|l| l.widgets.iter()) {
             let mid = match w {
                 Widget::Text(w) => &w.metric,

@@ -279,6 +279,22 @@ fn test_state_lists_unavailable_metrics_with_reasons() {
 }
 
 #[test]
+fn las_metricas_sin_dato_van_en_el_orden_del_perfil() {
+    let texto = |id: &str, metric: &str| {
+        json!({"id":id,"type":"text","metric":metric,"x":1,"y":1,
+            "font":"mono-14","color":"#FFFFFF","format":"{}"})
+    };
+    let m = montar(Opciones {
+        raw: con(json!({"widgets":[texto("a","vol.Z.free"),texto("b","fan.9.rpm"),
+            texto("c","core.12.temp"),texto("d","cpu.load")]})),
+        ..opciones()
+    });
+    let estado = m.estado();
+    let claves: Vec<&String> = estado["unavailable"].as_object().unwrap().keys().collect();
+    assert_eq!(claves, ["vol.Z.free", "fan.9.rpm", "core.12.temp"]);
+}
+
+#[test]
 fn test_frame_rate_respects_the_layout_fps() {
     let m = montar(Opciones {
         iterations: Some(4),
@@ -463,9 +479,45 @@ fn state_y_stop_responden_desde_otro_hilo() {
     }
     assert_eq!(eng.state()["panel"], "ok");
     eng.stop();
-    clock.interrupt();
     hilo.join().unwrap();
     assert_eq!(eng.state()["panel"], "disconnected");
+}
+
+#[test]
+fn una_interrupcion_corta_una_sola_espera() {
+    let clock = RealClock::new();
+    clock.interrupt();
+    clock.sleep(30.0);
+    let t0 = Instant::now();
+    clock.sleep(0.05);
+    assert!(t0.elapsed() >= Duration::from_millis(50), "{:?}", t0.elapsed());
+}
+
+#[test]
+fn stop_no_espera_el_backoff() {
+    let m = montar(Opciones {
+        transports: vec![FakeTransport::que_falla("puerto tomado")],
+        iterations: None,
+        ..opciones()
+    });
+    let mut eng = m.eng;
+    eng.clock = Arc::new(RealClock::new());
+    trabar(&eng.core).cfg.reconnect_backoff = vec![10.0];
+    let eng = Arc::new(eng);
+    let hilo = {
+        let eng = eng.clone();
+        std::thread::spawn(move || eng.run().unwrap())
+    };
+    let limite = Instant::now() + Duration::from_secs(30);
+    while eng.state()["reconnects"] == 0 {
+        assert!(Instant::now() < limite, "no llegó al backoff");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let t0 = Instant::now();
+    eng.stop();
+    hilo.join().unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
 }
 
 #[test]
@@ -665,4 +717,65 @@ fn sin_permiso_para_global_usa_local() {
     });
     assert_eq!(r.unwrap_err(), YaCorre);
     assert_eq!(*trabar(&pedidos), ["Global\\x", "Local\\x"]);
+}
+
+#[test]
+fn el_reloj_real_no_redondea_al_tick_de_windows() {
+    let clock = RealClock::new();
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        clock.sleep(0.005);
+    }
+    let pasado = t0.elapsed();
+    assert!(pasado >= Duration::from_millis(100), "{pasado:?}");
+    assert!(pasado < Duration::from_millis(150), "{pasado:?}");
+}
+
+#[test]
+fn el_reloj_real_se_deja_interrumpir_mientras_duerme() {
+    let clock = Arc::new(RealClock::new());
+    let c = clock.clone();
+    let hilo = std::thread::spawn(move || c.sleep(30.0));
+    std::thread::sleep(Duration::from_millis(50));
+    let t0 = Instant::now();
+    clock.interrupt();
+    hilo.join().unwrap();
+    assert!(t0.elapsed() < Duration::from_millis(200), "{:?}", t0.elapsed());
+}
+
+// Cuadros que salen en 2 s con el reloj de verdad y un fondo liso. `sn` fija la
+// geometría: con un panel chico se mide el reloj y no el render sin optimizar.
+fn cuadros_en_2s(fps: u32, sn: &str) -> usize {
+    let m = montar(Opciones {
+        transports: vec![FakeTransport::con_sn(sn)],
+        iterations: None,
+        raw: con(json!({"panel":{"rotate":0,"brightness":100,"fps":fps,"jpeg_quality":82}})),
+        ..opciones()
+    });
+    let mut eng = m.eng;
+    eng.clock = Arc::new(RealClock::new());
+    let eng = Arc::new(eng);
+    let hilo = {
+        let eng = eng.clone();
+        std::thread::spawn(move || eng.run().unwrap())
+    };
+    let limite = Instant::now() + Duration::from_secs(30);
+    while eng.state()["frames"] == 0 {
+        assert!(Instant::now() < limite, "no salió ningún cuadro");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let antes = eng.state()["frames"].as_u64().unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    let despues = eng.state()["frames"].as_u64().unwrap();
+    eng.stop();
+    hilo.join().unwrap();
+    (despues - antes) as usize
+}
+
+#[test]
+#[ignore = "depende de la carga de la máquina: correr con --ignored"]
+fn con_el_reloj_real_a_30_fps_salen_los_cuadros() {
+    let n = cuadros_en_2s(30, "VMAXA170100*0100S261001155");
+    println!("fps 30: {n} cuadros en 2 s");
+    assert!(n >= 50, "{n} cuadros en 2 s");
 }

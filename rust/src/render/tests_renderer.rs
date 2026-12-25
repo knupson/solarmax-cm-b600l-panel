@@ -354,3 +354,58 @@ fn rotacion_respeta_el_sentido_de_pillow() {
         assert!(rgb.get_pixel(point.0, point.1)[0] > 240);
     }
 }
+
+// (marcador, cuerpo) de cada segmento entre SOI y SOS, inclusive.
+fn cabecera(data: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    let mut out = vec![];
+    let mut pos = 2;
+    loop {
+        assert_eq!(data[pos], 255);
+        let marker = data[pos + 1];
+        let len = u16::from_be_bytes([data[pos + 2], data[pos + 3]]) as usize;
+        out.push((marker, data[pos + 4..pos + 2 + len].to_vec()));
+        if marker == 0xDA {
+            return out;
+        }
+        pos += 2 + len;
+    }
+}
+#[test]
+fn jpeg_con_la_misma_estructura_que_pillow() {
+    // El decodificador del panel sólo vio JPEG de Pillow.
+    // Regenerar: python rust/tools/jpeg_referencia_pillow.py
+    let pillow = cabecera(include_bytes!(
+        "../../tests/fixtures/jpeg-pillow-referencia.jpg"
+    ));
+    let im = frame(&mut renderer(layout(json!({}))), &sample());
+    let rust = cabecera(&to_jpeg(&im, 0, 82));
+    let marcadores = |c: &[(u8, Vec<u8>)]| c.iter().map(|s| s.0).collect::<Vec<_>>();
+    assert_eq!(marcadores(&rust), marcadores(&pillow));
+    let ids = |c: &[(u8, Vec<u8>)]| {
+        let de = |m: u8| &c.iter().find(|s| s.0 == m).unwrap().1;
+        let (sof, sos) = (de(0xC0), de(0xDA));
+        (
+            [sof[6], sof[9], sof[12]],
+            [sos[1], sos[3], sos[5]],
+        )
+    };
+    assert_eq!(ids(&rust), ([1, 2, 3], [1, 2, 3]));
+    assert_eq!(rust, pillow);
+}
+#[test]
+fn jpeg_reordenado_se_decodifica_igual_al_original() {
+    let im = frame(&mut renderer(layout(json!({}))), &sample());
+    let rgb = decoded(&to_jpeg(&im, 0, 82));
+    let total: u64 = rgb
+        .pixels()
+        .enumerate()
+        .map(|(i, p)| {
+            let original = px(&im, i as u32 % im.width(), i as u32 / im.width());
+            (0..3)
+                .map(|c| u64::from(p[c].abs_diff(original[c])))
+                .sum::<u64>()
+        })
+        .sum();
+    let media = total as f64 / f64::from(im.width() * im.height() * 3);
+    assert!(media < 3.0, "diferencia media {media}");
+}

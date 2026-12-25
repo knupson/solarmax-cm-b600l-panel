@@ -136,8 +136,9 @@ pub fn brightness_cmd(v: i64) -> [u8; 5] {
 pub trait PuertoSerie: Send {
     fn limpiar_entrada(&mut self) -> io::Result<()>;
     fn limpiar_salida(&mut self) -> io::Result<()>;
-    /// Escribe todo y hace flush.
-    fn escribir(&mut self, data: &[u8]) -> io::Result<()>;
+    /// Una sola escritura: devuelve cuánto entró antes del timeout.
+    fn escribir(&mut self, data: &[u8]) -> io::Result<usize>;
+    fn vaciar(&mut self) -> io::Result<()>;
     /// Una lectura: devuelve lo disponible antes de `espera` (0 si no llegó nada).
     fn leer(&mut self, buf: &mut [u8], espera: Duration) -> io::Result<usize>;
 }
@@ -153,10 +154,16 @@ impl PuertoSerie for PuertoReal {
         Ok(self.0.clear(ClearBuffer::Output)?)
     }
 
-    fn escribir(&mut self, data: &[u8]) -> io::Result<()> {
+    fn escribir(&mut self, data: &[u8]) -> io::Result<usize> {
         // serialport comparte un solo timeout entre lectura y escritura.
         self.0.set_timeout(TIMEOUT_ESCRITURA)?;
-        self.0.write_all(data)?;
+        // `write` y no `write_all`: al vencer el timeout WriteFile devuelve una
+        // cuenta corta, y seguir escribiendo arrancaría otros 8 s con el panel
+        // ya reiniciado por su watchdog.
+        self.0.write(data)
+    }
+
+    fn vaciar(&mut self) -> io::Result<()> {
         self.0.flush()
     }
 
@@ -213,7 +220,17 @@ impl SerialTransport {
 
 impl Transport for SerialTransport {
     fn write(&mut self, data: &[u8]) -> io::Result<()> {
-        self.puerto()?.escribir(data)
+        let puerto = self.puerto()?;
+        let escritos = puerto.escribir(data)?;
+        // Como pyserial: un cuadro cortado es una falla, para que el motor
+        // reconecte y repita el handshake.
+        if escritos < data.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("write timeout: {escritos} of {} bytes", data.len()),
+            ));
+        }
+        puerto.vaciar()
     }
 
     fn read(&mut self, n: usize) -> io::Result<Vec<u8>> {

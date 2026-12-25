@@ -148,7 +148,10 @@ impl PuertoSerie for SerialFalso {
         self.0.lock().unwrap().push("out");
         Ok(())
     }
-    fn escribir(&mut self, _: &[u8]) -> io::Result<()> {
+    fn escribir(&mut self, data: &[u8]) -> io::Result<usize> {
+        Ok(data.len())
+    }
+    fn vaciar(&mut self) -> io::Result<()> {
         Ok(())
     }
     fn leer(&mut self, _: &mut [u8], _: Duration) -> io::Result<usize> {
@@ -175,7 +178,10 @@ impl PuertoSerie for PorPedazos {
     fn limpiar_salida(&mut self) -> io::Result<()> {
         Ok(())
     }
-    fn escribir(&mut self, _: &[u8]) -> io::Result<()> {
+    fn escribir(&mut self, data: &[u8]) -> io::Result<usize> {
+        Ok(data.len())
+    }
+    fn vaciar(&mut self) -> io::Result<()> {
         Ok(())
     }
     fn leer(&mut self, buf: &mut [u8], _: Duration) -> io::Result<usize> {
@@ -219,4 +225,52 @@ fn solo_el_vid_pid_del_panel_es_candidato() {
     ];
     assert_eq!(puertos_del_panel(&lista), ["COM3", "COM7"]);
     assert!(puertos_del_panel(&[]).is_empty());
+}
+
+/// Como `WriteFile` al vencer el timeout: informa éxito con menos bytes.
+struct EscribeAMedias {
+    llamadas: Arc<Mutex<Vec<usize>>>,
+    serie: PorPedazos,
+}
+
+impl PuertoSerie for EscribeAMedias {
+    fn limpiar_entrada(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    fn limpiar_salida(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    fn escribir(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.llamadas.lock().unwrap().push(data.len());
+        Ok(data.len().min(100))
+    }
+    fn vaciar(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    fn leer(&mut self, buf: &mut [u8], espera: Duration) -> io::Result<usize> {
+        self.serie.leer(buf, espera)
+    }
+}
+
+#[test]
+fn una_escritura_parcial_es_un_error_reintentable_y_no_se_completa_despues() {
+    let llamadas = Arc::new(Mutex::new(Vec::new()));
+    let puerto = EscribeAMedias {
+        llamadas: llamadas.clone(),
+        serie: PorPedazos(SN.as_bytes().to_vec()),
+    };
+    let t = SerialTransport::con_abridor("COM9", |_| Ok(Box::new(puerto))).unwrap();
+    let mut link = PanelLink::new(t);
+    link.open().unwrap();
+    llamadas.lock().unwrap().clear();
+
+    let mut jpeg = vec![0; 5000];
+    jpeg[..3].copy_from_slice(&[0xFF, 0xD8, 0xFF]);
+    jpeg[4998..].copy_from_slice(&[0xFF, 0xD9]);
+    let error = link.send_frame(&jpeg).unwrap_err();
+
+    assert!(error.reintentable(), "{error:?}");
+    assert!(error.to_string().contains("100 of 5000"), "{error}");
+    // Una sola escritura por cuadro: el resto no gotea con otro timeout.
+    assert_eq!(*llamadas.lock().unwrap(), [5000]);
 }
