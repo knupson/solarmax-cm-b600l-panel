@@ -292,8 +292,23 @@ impl Paridad {
 fn generar_frames_de_paridad() {
     let out = root().join("rust/target/frames-rust");
     std::fs::create_dir_all(&out).unwrap();
+    let resolver = FontResolver::new(vec![]);
     for name in PERFILES {
         let p = Paridad::new(name);
+        // Los frames de Python se dibujaron con las fuentes de esta PC (Franklin Gothic
+        // Cond viene con Office). Sin ellas el fallback cambia cada glifo y comparar
+        // píxeles no dice nada: pasa en el runner de CI.
+        let faltan: Vec<&str> = p
+            .layout
+            .fonts
+            .values()
+            .map(|f| f.family.as_str())
+            .filter(|f| !resolver.is_available(f))
+            .collect();
+        if !faltan.is_empty() {
+            eprintln!("{name}: se saltea la paridad de píxeles, faltan fuentes {faltan:?}");
+            continue;
+        }
         // El PNG se guarda sin rotación, como --save en Python.
         p.completo
             .save_png(out.join(format!("{name}.png")))
