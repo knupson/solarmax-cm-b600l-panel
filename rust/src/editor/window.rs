@@ -54,6 +54,7 @@ pub const PESTANAS: [(Pestana, &str); 4] = [
 const VIVO_CADA: Duration = Duration::from_secs(2);
 
 type Arbol = Vec<(String, Vec<(String, String)>)>;
+type Gancho = Box<dyn Fn(&str)>;
 
 /// Achica un cuadro a `ancho` x `alto`. Se llama sólo desde el hilo de la vista previa:
 /// con Lanczos cuesta decenas de milisegundos.
@@ -157,7 +158,7 @@ pub struct Aplicacion {
     cerrar_confirmado: bool,
     /// Se llama con el nombre de la parte que se está dibujando; los tests lo usan
     /// para provocar un fallo.
-    pub gancho: Option<Box<dyn Fn(&str)>>,
+    pub gancho: Option<Gancho>,
     ultimo_vivo: Instant,
     hay_ffmpeg: bool,
 }
@@ -233,7 +234,7 @@ impl Aplicacion {
 
     /// Tamaño de la textura que se está mostrando.
     pub fn medida_textura(&self) -> Option<[usize; 2]> {
-        self.textura.as_ref().map(|t| t.size())
+        self.textura.as_ref().map(|t| t.resolution())
     }
 
     // --- coordenadas ---
@@ -379,7 +380,7 @@ impl Aplicacion {
             return;
         }
         let mut respuesta = None;
-        let modal = Modal::new(Id::new("sin-guardar")).show(ctx, |ui| {
+        let modal = Modal::new(Id::unique("sin-guardar")).show(ctx, |ui| {
             ui.heading("Unsaved changes");
             ui.add_space(6.0);
             ui.label("This profile has changes that are not saved.");
