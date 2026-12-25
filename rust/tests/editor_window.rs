@@ -6,6 +6,9 @@
 mod perfil;
 mod support;
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use eframe::egui::{
     self, Color32, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2,
 };
@@ -13,7 +16,8 @@ use perfil::{en_disco, estado, widget};
 use serde_json::json;
 use support::TempDir;
 use vmaxpanel::editor::theme;
-use vmaxpanel::editor::window::{Aplicacion, PESTANAS, Pestana};
+use vmaxpanel::editor::window::{Aplicacion, Escalador, PESTANAS, Pestana};
+use vmaxpanel::paths::Anchor;
 use vmaxpanel::editor::{Campo, EditorUi, Opcion, Rol, geometria_inicial};
 
 fn ventana() -> (TempDir, EditorUi) {
@@ -1011,4 +1015,33 @@ fn dragging_the_horizontal_scrollbar_does_not_drag_the_widget_underneath() {
 #[test]
 fn dragging_the_vertical_scrollbar_does_not_drag_the_widget_underneath() {
     arrastrar_barra(false);
+}
+
+// --- hilo de la vista previa ---
+
+#[test]
+fn the_preview_is_rescaled_off_the_ui_thread() {
+    let mut p = Pantalla::nueva();
+    let llamadas = Arc::new(Mutex::new(Vec::new()));
+    let anotar = llamadas.clone();
+    let escalar: Escalador = Arc::new(move |img, w, h| {
+        anotar.lock().unwrap().push((std::thread::current().id(), [w as usize, h as usize]));
+        image::imageops::resize(img, w, h, image::imageops::FilterType::Nearest)
+    });
+    let ancla = Anchor::at(p._tmp.path());
+    p.app.iniciar_vista_previa(&p.ctx, ancla, escalar);
+
+    for zoom in [0.36, 0.5] {
+        p.app.ed.zoom_a(zoom);
+        let meta = [(320.0 * zoom).round() as usize, (1480.0 * zoom).round() as usize];
+        let fin = Instant::now() + Duration::from_secs(30);
+        while p.app.medida_textura() != Some(meta) {
+            assert!(Instant::now() < fin, "no llegó {meta:?}: {:?}", p.app.medida_textura());
+            p.cuadros(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(llamadas.lock().unwrap().iter().any(|(_, m)| *m == meta));
+    }
+    let interfaz = std::thread::current().id();
+    assert!(llamadas.lock().unwrap().iter().all(|(h, _)| *h != interfaz));
 }

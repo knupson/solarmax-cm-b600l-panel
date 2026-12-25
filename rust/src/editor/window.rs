@@ -4,6 +4,7 @@
 //! bloquea esperando a ffmpeg ni al disco.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -50,18 +51,86 @@ const VIVO_CADA: Duration = Duration::from_secs(2);
 
 type Arbol = Vec<(String, Vec<(String, String)>)>;
 
+/// Achica un cuadro a `ancho` x `alto`. Se llama sólo desde el hilo de la vista previa:
+/// con Lanczos cuesta decenas de milisegundos.
+pub type Escalador = Arc<dyn Fn(&RgbImage, u32, u32) -> RgbImage + Send + Sync>;
+
+/// Como Pillow.
+fn lanczos(img: &RgbImage, ancho: u32, alto: u32) -> RgbImage {
+    image::imageops::resize(img, ancho, alto, image::imageops::FilterType::Lanczos3)
+}
+
+enum Orden {
+    Layout(Json, Sample),
+    /// Píxeles físicos que ocupa la vista previa.
+    Medida([usize; 2]),
+}
+
 struct Hilos {
-    pedidos: Sender<(Json, Sample)>,
-    cuadros: Receiver<RgbImage>,
-    recursos: Receiver<(FontResolver, Catalogo)>,
+    pedidos: Sender<Orden>,
+    /// Ya achicados: acá sólo se suben como textura.
+    cuadros: Receiver<egui::ColorImage>,
+    recursos: Option<Receiver<(FontResolver, Catalogo)>>,
+}
+
+// Dibuja y achica: un cuadro nuevo por cada layout o medida, sólo importa lo último.
+fn hilo_vista_previa(
+    ctx: egui::Context,
+    anchor: Anchor,
+    escalar: Escalador,
+    pedidos: Receiver<Orden>,
+    cuadros: Sender<egui::ColorImage>,
+) {
+    let mut previewer = Previewer::new(anchor);
+    let mut original: Option<RgbImage> = None;
+    let mut medida: Option<[usize; 2]> = None;
+    while let Ok(primero) = pedidos.recv() {
+        let mut layout = None;
+        let mut cambio = false;
+        for orden in std::iter::once(primero).chain(pedidos.try_iter()) {
+            match orden {
+                Orden::Layout(raw, muestra) => layout = Some((raw, muestra)),
+                Orden::Medida(m) => {
+                    cambio |= medida != Some(m);
+                    medida = Some(m);
+                }
+            }
+        }
+        if let Some((raw, muestra)) = layout
+            && let Some(img) = previewer.render(&raw, &muestra)
+        {
+            original = Some(a_rgb(&img));
+            cambio = true;
+        }
+        let (true, Some(img), Some(m)) = (cambio, &original, medida) else { continue };
+        // Ampliado no se toca: la textura se estira con píxeles nítidos.
+        let ancho = m[0].clamp(1, img.width() as usize);
+        let alto = m[1].clamp(1, img.height() as usize);
+        let chica;
+        let fuente = if ancho < img.width() as usize {
+            chica = escalar(img, ancho as u32, alto as u32);
+            &chica
+        } else {
+            img
+        };
+        let color = egui::ColorImage::from_rgb(
+            [fuente.width() as usize, fuente.height() as usize],
+            fuente.as_raw(),
+        );
+        if cuadros.send(color).is_err() {
+            break;
+        }
+        ctx.request_repaint();
+    }
 }
 
 pub struct Aplicacion {
     pub ed: EditorUi,
     pub pestana: Pestana,
     hilos: Option<Hilos>,
-    cuadro: Option<RgbImage>,
-    textura: Option<(egui::TextureHandle, [usize; 2])>,
+    textura: Option<egui::TextureHandle>,
+    /// Última medida que se le avisó al hilo.
+    medida_pedida: Option<[usize; 2]>,
     pedida: Option<u64>,
     arbol: Option<(u64, Arbol)>,
     familias: Vec<String>,
@@ -91,8 +160,8 @@ impl Aplicacion {
             ed,
             pestana: Pestana::Widgets,
             hilos: None,
-            cuadro: None,
             textura: None,
+            medida_pedida: None,
             pedida: None,
             arbol: None,
             familias: vec![],
@@ -120,25 +189,7 @@ impl Aplicacion {
         estado.set_catalogo(catalogo_generico());
         estado.esperar_fuentes();
 
-        let (pedidos, rx_pedidos) = channel::<(Json, Sample)>();
-        let (tx_cuadros, cuadros) = channel();
         let (tx_recursos, recursos) = channel();
-        let repintar = ctx.clone();
-        let ancla = anchor.clone();
-        std::thread::spawn(move || {
-            let mut previewer = Previewer::new(ancla);
-            while let Ok(mut pedido) = rx_pedidos.recv() {
-                while let Ok(nuevo) = rx_pedidos.try_recv() {
-                    pedido = nuevo; // sólo importa el último
-                }
-                if let Some(img) = previewer.render(&pedido.0, &pedido.1) {
-                    if tx_cuadros.send(a_rgb(&img)).is_err() {
-                        break;
-                    }
-                    repintar.request_repaint();
-                }
-            }
-        });
         let repintar = ctx.clone();
         std::thread::spawn(move || {
             let fuentes = FontResolver::default();
@@ -148,9 +199,30 @@ impl Aplicacion {
         });
 
         let mut app = Self::new(EditorUi::new(estado));
-        app.hilos = Some(Hilos { pedidos, cuadros, recursos });
+        app.iniciar_vista_previa(ctx, anchor.clone(), Arc::new(lanczos));
+        if let Some(h) = &mut app.hilos {
+            h.recursos = Some(recursos);
+        }
         app.hay_ffmpeg = hay_ffmpeg(&anchor);
         app
+    }
+
+    /// Arranca el hilo que dibuja y achica la vista previa.
+    pub fn iniciar_vista_previa(&mut self, ctx: &egui::Context, anchor: Anchor, escalar: Escalador) {
+        let (pedidos, rx_pedidos) = channel();
+        let (tx_cuadros, cuadros) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            hilo_vista_previa(ctx, anchor, escalar, rx_pedidos, tx_cuadros)
+        });
+        self.hilos = Some(Hilos { pedidos, cuadros, recursos: None });
+        self.pedida = None;
+        self.medida_pedida = None;
+    }
+
+    /// Tamaño de la textura que se está mostrando.
+    pub fn medida_textura(&self) -> Option<[usize; 2]> {
+        self.textura.as_ref().map(|t| t.size())
     }
 
     // --- coordenadas ---
@@ -194,16 +266,15 @@ impl Aplicacion {
 
     fn recibir(&mut self, ctx: &egui::Context) {
         let Some(h) = &self.hilos else { return };
-        if let Ok((fuentes, catalogo)) = h.recursos.try_recv() {
+        if let Some((fuentes, catalogo)) = h.recursos.as_ref().and_then(|r| r.try_recv().ok()) {
             self.ed.state.set_fuentes(fuentes);
             self.ed.state.set_catalogo(catalogo);
             self.familias = self.ed.state.font_families();
             self.arbol = None;
             self.opciones = None;
         }
-        while let Ok(img) = h.cuadros.try_recv() {
-            self.cuadro = Some(img);
-            self.textura = None;
+        if let Some(img) = h.cuadros.try_iter().last() {
+            self.textura = Some(ctx.load_texture("preview", img, egui::TextureOptions::NEAREST));
         }
         if self.ed.en_vivo {
             if self.ultimo_vivo.elapsed() >= VIVO_CADA {
@@ -221,7 +292,8 @@ impl Aplicacion {
             && self.ed.state.errors.is_empty()
         {
             self.pedida = Some(self.ed.revision);
-            let _ = h.pedidos.send((self.ed.state.raw.clone(), self.ed.state.sample.clone()));
+            let (raw, muestra) = (self.ed.state.raw.clone(), self.ed.state.sample.clone());
+            let _ = h.pedidos.send(Orden::Layout(raw, muestra));
         }
     }
 
@@ -784,36 +856,19 @@ impl Aplicacion {
     // el panel es sólo el layout.
     fn pintar(&mut self, ui: &mut Ui, marco: Rect) {
         let ppp = ui.ctx().pixels_per_point();
-        if let Some(img) = &self.cuadro {
-            // Achicado con Lanczos (como Pillow); ampliado, píxeles nítidos.
-            let meta = [
-                ((marco.width() * ppp).round() as usize).clamp(1, img.width() as usize),
-                ((marco.height() * ppp).round() as usize).clamp(1, img.height() as usize),
-            ];
-            if self.textura.as_ref().is_none_or(|(_, t)| *t != meta) {
-                let chica;
-                let fuente = if meta[0] < img.width() as usize {
-                    chica = image::imageops::resize(
-                        img,
-                        meta[0] as u32,
-                        meta[1] as u32,
-                        image::imageops::FilterType::Lanczos3,
-                    );
-                    &chica
-                } else {
-                    img
-                };
-                let color = egui::ColorImage::from_rgb(
-                    [fuente.width() as usize, fuente.height() as usize],
-                    fuente.as_raw(),
-                );
-                let t = ui.ctx().load_texture("preview", color, egui::TextureOptions::NEAREST);
-                self.textura = Some((t, meta));
-            }
+        let meta = [
+            ((marco.width() * ppp).round() as usize).max(1),
+            ((marco.height() * ppp).round() as usize).max(1),
+        ];
+        if let Some(h) = &self.hilos
+            && self.medida_pedida != Some(meta)
+        {
+            self.medida_pedida = Some(meta);
+            let _ = h.pedidos.send(Orden::Medida(meta));
         }
         let pintor = ui.painter();
         match &self.textura {
-            Some((t, _)) => {
+            Some(t) => {
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 pintor.image(t.id(), marco, uv, Color32::WHITE);
             }
