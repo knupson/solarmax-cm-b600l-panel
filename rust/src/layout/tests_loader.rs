@@ -337,8 +337,16 @@ fn test_two_writers_do_not_share_the_temp_file() {
     let path = tmp.path.join("p.json");
     write_json(&path, &minimal());
 
+    if let Ok(mut lock) = crate::layout::loader::LAST_TEMP_PATHS.lock() {
+        lock.clear();
+    }
+
     save_raw(&minimal(), &path).unwrap();
     save_raw(&minimal(), &path).unwrap();
+
+    let vistos = crate::layout::loader::LAST_TEMP_PATHS.lock().unwrap().clone();
+    assert_eq!(vistos.len(), 2);
+    assert_ne!(vistos[0], vistos[1], "it reused the same temp file: {:?}", vistos);
 
     let tmp_files: Vec<_> = std::fs::read_dir(&tmp.path)
         .unwrap()

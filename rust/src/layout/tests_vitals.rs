@@ -86,16 +86,19 @@ fn test_profile_uses_no_vendor_artwork() {
 }
 
 #[test]
+#[ignore = "Task 6: necesita el renderer"]
 fn test_frame_matches_the_golden_image() {
     // no aplica: corresponde a Task 6 (render/renderer)
 }
 
 #[test]
+#[ignore = "Task 6: necesita el renderer"]
 fn test_unavailable_metrics_render_as_dashes_not_crashes() {
     // no aplica: corresponde a Task 6 (render/renderer)
 }
 
 #[test]
+#[ignore = "Task 6: necesita el renderer"]
 fn test_end_to_end_frame_fits_the_panel_protocol() {
     // no aplica: corresponde a Task 6 (render/renderer y transporte)
 }

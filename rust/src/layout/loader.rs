@@ -405,11 +405,22 @@ pub fn dumps_layout(raw: &serde_json::Value) -> String {
 
 static SERIE_TMP: AtomicU64 = AtomicU64::new(0);
 
-pub fn save_raw(raw: &serde_json::Value, path: impl AsRef<Path>) -> std::io::Result<()> {
-    let p = path.as_ref();
+#[cfg(test)]
+pub(crate) static LAST_TEMP_PATHS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub fn make_temp_path(p: &Path) -> PathBuf {
     let pid = std::process::id();
     let seq = SERIE_TMP.fetch_add(1, Ordering::SeqCst) + 1;
-    let tmp = PathBuf::from(format!("{}.{}.{}.tmp", p.display(), pid, seq));
+    PathBuf::from(format!("{}.{}.{}.tmp", p.display(), pid, seq))
+}
+
+pub fn save_raw(raw: &serde_json::Value, path: impl AsRef<Path>) -> std::io::Result<()> {
+    let p = path.as_ref();
+    let tmp = make_temp_path(p);
+    #[cfg(test)]
+    if let Ok(mut lock) = LAST_TEMP_PATHS.lock() {
+        lock.push(tmp.clone());
+    }
 
     let content = dumps_layout(raw);
     #[cfg(windows)]
