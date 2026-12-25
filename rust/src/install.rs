@@ -4,10 +4,11 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    fs::{self, File, OpenOptions},
+    hash::{BuildHasher, RandomState},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
 
 pub const TAREA: &str = "PanelVitals";
@@ -16,7 +17,8 @@ pub const COMO_SENSORES: &str = "Opcional. Sin la DLL el panel funciona: reloj, 
 pub const EN_USO: &str = "El puerto está en uso: otro proceso ya lo tiene (la bandeja o LCD Control). Cerrá el que sobre; sólo uno puede manejar el panel a la vez.";
 pub type RunnerResult = (i32, String);
 pub type Service = (String, String, String);
-pub type Process = (u32, Option<String>);
+/// PID, nombre de imagen y línea de comandos (`None` si no se pudo leer).
+pub type Process = (u32, String, Option<String>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chequeo {
@@ -396,6 +398,29 @@ fn command(args: &[&str]) -> Vec<String> {
         .chain(args.iter().map(|s| s.to_string()))
         .collect()
 }
+/// Reabre el XML sólo para lectura y sin compartir escritura ni borrado, así
+/// nadie lo cambia mientras schtasks (elevado) lo lee. Con el handle de escritura
+/// abierto, un lector que no tolere escritores no podría abrirlo; por eso se
+/// reabre y se compara lo que quedó.
+fn sostener(path: &Path, esperado: &[u8]) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        options.share_mode(FILE_SHARE_READ);
+    }
+    let mut file = options.open(path)?;
+    let mut leido = Vec::new();
+    file.read_to_end(&mut leido)?;
+    if leido != esperado {
+        return Err(io::Error::other(
+            "el XML temporal cambió antes de registrarlo",
+        ));
+    }
+    Ok(file)
+}
 struct TempXml(PathBuf);
 impl Drop for TempXml {
     fn drop(&mut self) {
@@ -425,23 +450,24 @@ pub fn instalar(
             &options.usuario,
             &options.working_dir,
         )?;
-        static SEQ: AtomicU64 = AtomicU64::new(0);
+        // Nombre impredecible: RandomState trae claves aleatorias del sistema.
+        let random = RandomState::new().hash_one((std::process::id(), SystemTime::now()));
         let path = options.temp_dir.join(format!(
-            "vmaxpanel-tarea-{}-{}.xml",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
+            "vmaxpanel-tarea-{}-{random:016x}.xml",
+            std::process::id()
         ));
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)?;
+        // `tmp` se declara antes que `guard`: al salir se suelta primero el handle
+        // y recién después se borra el archivo.
         let tmp = TempXml(path);
-        file.write_all(&[0xff, 0xfe])?;
-        for unit in xml.encode_utf16() {
-            file.write_all(&unit.to_le_bytes())?;
-        }
-        file.flush()?;
+        file.write_all(&bytes)?;
         drop(file);
+        let _guard = sostener(&tmp.0, &bytes)?;
         Ok(runner(&command(&[
             "/Create",
             "/TN",
@@ -504,14 +530,21 @@ pub fn desinstalar(runner: &mut impl FnMut(&[String]) -> RunnerResult) -> Runner
         vec![format!("schtasks falló (código {code}): {}", output.trim())],
     )
 }
-pub fn es_mio(linea: &str) -> bool {
-    let lower = linea.to_lowercase();
-    let trimmed = lower.trim_start();
-    let executable = if let Some(quoted) = trimmed.strip_prefix('"') {
-        quoted.split('"').next().unwrap_or("")
-    } else {
-        trimmed.split_whitespace().next().unwrap_or("")
-    };
+/// Decide por el nombre de imagen: `vmaxpanel  --bandeja` desde cmd no trae la
+/// extensión en la línea de comandos. Las marcas de Python sólo valen para
+/// intérpretes, así un editor con un archivo del panel abierto no cuenta.
+pub fn es_mio(imagen: &str, linea: Option<&str>) -> bool {
+    let imagen = imagen.to_lowercase();
+    if imagen == "vmaxpanel.exe" {
+        return true;
+    }
+    if !["python", "powershell", "pwsh"]
+        .iter()
+        .any(|prefix| imagen.starts_with(prefix))
+    {
+        return false;
+    }
+    let linea = linea.unwrap_or("").to_lowercase();
     [
         "vmaxpanel.tray",
         "-m vmaxpanel",
@@ -520,8 +553,7 @@ pub fn es_mio(linea: &str) -> bool {
         "sensors.ps1",
     ]
     .iter()
-    .any(|m| lower.contains(m))
-        || executable.rsplit(['\\', '/']).next() == Some("vmaxpanel.exe")
+    .any(|m| linea.contains(m))
 }
 pub fn parar(
     runner: &mut impl FnMut(&[String]) -> RunnerResult,
@@ -539,18 +571,18 @@ pub fn parar(
     let mut killed = 0;
     let mut opaque = Vec::new();
     let mut stubborn = Vec::new();
-    for (pid, line) in listar() {
+    for (pid, image, line) in listar() {
         // El PID identifica al llamador independientemente del alias --parar/--stop.
         if pid == std::process::id() {
             continue;
         }
-        let Some(line) = line else {
-            opaque.push(pid.to_string());
-            continue;
-        };
-        if !es_mio(&line) {
+        if !es_mio(&image, line.as_deref()) {
+            if line.is_none() {
+                opaque.push(pid.to_string());
+            }
             continue;
         }
+        let line = line.unwrap_or(image);
         if matar(pid) {
             killed += 1;
             lines.push(format!(
@@ -680,7 +712,7 @@ pub fn listar_sistema() -> Vec<Process> {
                     .join(" "),
             )
         };
-        processes.push((pid.as_u32(), line));
+        processes.push((pid.as_u32(), name, line));
     }
     processes
 }
