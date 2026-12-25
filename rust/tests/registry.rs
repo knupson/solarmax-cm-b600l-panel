@@ -116,6 +116,54 @@ impl Provider for TwoWayProvider {
     }
 }
 
+struct TryReadErrProvider {
+    id: String,
+    served: Vec<String>,
+    sample: Sample,
+    fail: Arc<AtomicBool>,
+}
+
+impl TryReadErrProvider {
+    fn new(id: &str, served: &[&str], sample: &[(&str, Value)], fail: Arc<AtomicBool>) -> Self {
+        Self {
+            id: id.to_string(),
+            served: served.iter().map(|&s| s.to_string()).collect(),
+            sample: sample
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), v.clone()))
+                .collect(),
+            fail,
+        }
+    }
+}
+
+impl Provider for TryReadErrProvider {
+    fn name(&self) -> &str {
+        &self.id
+    }
+
+    fn probe(&mut self) -> bool {
+        true
+    }
+
+    fn metrics(&self) -> Vec<String> {
+        self.served.clone()
+    }
+
+    fn read(&mut self) -> Sample {
+        self.sample.clone()
+    }
+
+    fn try_read(&mut self) -> Result<Sample, String> {
+        if self.fail.load(Ordering::SeqCst) {
+            Err(format!("{} fallo con error", self.id))
+        } else {
+            Ok(self.sample.clone())
+        }
+    }
+}
+
+
 #[test]
 fn test_unprobed_provider_serves_nothing() {
     let mut r = Registry::new(vec![Box::new(
@@ -288,6 +336,54 @@ fn test_a_failing_owner_falls_back_to_a_lower_priority_provider() {
     assert_eq!(r.resolution()["cpu.clock"], "psutil");
     assert!(!r.unavailable().contains_key("cpu.clock"));
 }
+
+#[test]
+fn test_a_failing_owner_via_try_read_err_falls_back_to_a_lower_priority_provider() {
+    let pdh_fail = Arc::new(AtomicBool::new(false));
+    let pdh = TryReadErrProvider::new(
+        "pdh",
+        &["cpu.clock"],
+        &[("cpu.clock", Value::Num(4080.0))],
+        pdh_fail.clone(),
+    );
+    let psu = TryReadErrProvider::new(
+        "psutil",
+        &["cpu.clock"],
+        &[("cpu.clock", Value::Num(3200.0))],
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut r = Registry::new(vec![Box::new(pdh), Box::new(psu)]);
+    assert_eq!(r.read()["cpu.clock"], Value::Num(4080.0));
+    assert_eq!(r.resolution()["cpu.clock"], "pdh");
+
+    pdh_fail.store(true, Ordering::SeqCst);
+    let sample = r.read();
+    assert_eq!(
+        sample["cpu.clock"],
+        Value::Num(3200.0),
+        "no hizo failover a psutil ante Err en try_read"
+    );
+    assert_eq!(r.resolution()["cpu.clock"], "psutil");
+    assert!(!r.unavailable().contains_key("cpu.clock"));
+}
+
+#[test]
+fn test_try_read_err_with_no_surviving_provider_is_unavailable_with_error_message() {
+    let only_fail = Arc::new(AtomicBool::new(false));
+    let only = TryReadErrProvider::new(
+        "pdh",
+        &["cpu.clock"],
+        &[("cpu.clock", Value::Num(4080.0))],
+        only_fail.clone(),
+    );
+    let mut r = Registry::new(vec![Box::new(only)]);
+    assert_eq!(r.read()["cpu.clock"], Value::Num(4080.0));
+
+    only_fail.store(true, Ordering::SeqCst);
+    assert_eq!(r.read().get("cpu.clock"), None);
+    assert!(r.unavailable()["cpu.clock"].contains("pdh fallo con error"));
+}
+
 
 #[test]
 fn test_the_owner_takes_the_metric_back_when_it_recovers() {
