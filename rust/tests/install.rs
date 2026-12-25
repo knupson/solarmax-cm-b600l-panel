@@ -604,3 +604,42 @@ fn servicios_ring0_usa_runner_inyectado_y_filtra_lineas_invalidas() {
         ]
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn el_xml_no_se_puede_cambiar_mientras_schtasks_lo_lee() {
+    use std::{io::Read, os::windows::fs::OpenOptionsExt};
+    const FILE_SHARE_READ: u32 = 1;
+    let e = Env::new();
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+        let (code, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| {
+            let p = PathBuf::from(&a[a.iter().position(|v| v == "/XML").unwrap() + 1]);
+            assert!(fs::OpenOptions::new().write(true).open(&p).is_err());
+            assert!(fs::remove_file(&p).is_err());
+            assert!(fs::rename(&p, p.with_extension("otro")).is_err());
+            // Un lector estricto, que no tolera a nadie con acceso de escritura.
+            let mut b = Vec::new();
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(&p)
+                .unwrap()
+                .read_to_end(&mut b)
+                .unwrap();
+            assert_eq!(&b[..2], b"\xff\xfe");
+            paths.push(p);
+            (0, String::new())
+        });
+        assert_eq!(code, 0, "{l:?}");
+    }
+    assert!(paths.iter().all(|p| !p.exists()));
+    // El nombre no es adivinable a partir del PID y un contador.
+    let pid = std::process::id().to_string();
+    for p in &paths {
+        let name = p.file_stem().unwrap().to_string_lossy().into_owned();
+        let random = name.rsplit('-').next().unwrap();
+        assert!(name.contains(&pid) && random.len() == 16, "{name}");
+    }
+    assert_ne!(paths[0], paths[1]);
+}

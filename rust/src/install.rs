@@ -4,10 +4,11 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    fs::{self, File, OpenOptions},
+    hash::{BuildHasher, RandomState},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
 
 pub const TAREA: &str = "PanelVitals";
@@ -397,6 +398,29 @@ fn command(args: &[&str]) -> Vec<String> {
         .chain(args.iter().map(|s| s.to_string()))
         .collect()
 }
+/// Reabre el XML sólo para lectura y sin compartir escritura ni borrado, así
+/// nadie lo cambia mientras schtasks (elevado) lo lee. Con el handle de escritura
+/// abierto, un lector que no tolere escritores no podría abrirlo; por eso se
+/// reabre y se compara lo que quedó.
+fn sostener(path: &Path, esperado: &[u8]) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        options.share_mode(FILE_SHARE_READ);
+    }
+    let mut file = options.open(path)?;
+    let mut leido = Vec::new();
+    file.read_to_end(&mut leido)?;
+    if leido != esperado {
+        return Err(io::Error::other(
+            "el XML temporal cambió antes de registrarlo",
+        ));
+    }
+    Ok(file)
+}
 struct TempXml(PathBuf);
 impl Drop for TempXml {
     fn drop(&mut self) {
@@ -426,23 +450,24 @@ pub fn instalar(
             &options.usuario,
             &options.working_dir,
         )?;
-        static SEQ: AtomicU64 = AtomicU64::new(0);
+        // Nombre impredecible: RandomState trae claves aleatorias del sistema.
+        let random = RandomState::new().hash_one((std::process::id(), SystemTime::now()));
         let path = options.temp_dir.join(format!(
-            "vmaxpanel-tarea-{}-{}.xml",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
+            "vmaxpanel-tarea-{}-{random:016x}.xml",
+            std::process::id()
         ));
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)?;
+        // `tmp` se declara antes que `guard`: al salir se suelta primero el handle
+        // y recién después se borra el archivo.
         let tmp = TempXml(path);
-        file.write_all(&[0xff, 0xfe])?;
-        for unit in xml.encode_utf16() {
-            file.write_all(&unit.to_le_bytes())?;
-        }
-        file.flush()?;
+        file.write_all(&bytes)?;
         drop(file);
+        let _guard = sostener(&tmp.0, &bytes)?;
         Ok(runner(&command(&[
             "/Create",
             "/TN",
