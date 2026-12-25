@@ -236,10 +236,18 @@ pub fn is_bold(style: &str, stem: &str) -> bool {
     }
 }
 
+/// Cómo se lista un directorio de fuentes; inyectable para simular uno ilegible.
+type Listador = Box<dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>> + Send + Sync>;
+
+fn listar(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    Ok(std::fs::read_dir(dir)?.flatten().map(|e| e.path()).collect())
+}
+
 /// Resuelve fuentes buscando primero en directorios extra, luego en assets/fonts y finalmente
 /// en directorios del sistema (Windows).
 pub struct FontResolver {
     dirs: Vec<PathBuf>,
+    listador: Listador,
     bundled_dirs: Vec<PathBuf>,
     index: Mutex<Option<HashMap<String, HashMap<String, Cara>>>>,
     cache: Mutex<HashMap<(String, u32, bool), Resolved>>,
@@ -257,6 +265,14 @@ impl Default for FontResolver {
 
 impl FontResolver {
     pub fn new(extra_dirs: Vec<PathBuf>) -> Self {
+        Self::with_lister(extra_dirs, listar)
+    }
+
+    /// Como `new`, pero listando los directorios con `listador`.
+    pub fn with_lister(
+        extra_dirs: Vec<PathBuf>,
+        listador: impl Fn(&Path) -> std::io::Result<Vec<PathBuf>> + Send + Sync + 'static,
+    ) -> Self {
         let mut bundled_dirs = Vec::new();
         for b in &[
             PathBuf::from("vmaxpanel/assets/fonts"),
@@ -293,6 +309,7 @@ impl FontResolver {
 
         Self {
             dirs,
+            listador: Box::new(listador),
             bundled_dirs,
             index: Mutex::new(None),
             cache: Mutex::new(HashMap::new()),
@@ -346,15 +363,14 @@ impl FontResolver {
             if !d.is_dir() {
                 continue;
             }
-            let entries = match std::fs::read_dir(d) {
-                Ok(e) => e,
+            let mut paths = match (self.listador)(d) {
+                Ok(p) => p,
                 Err(_) => {
                     self.unreadable_dirs.lock().unwrap().insert(d.clone());
                     continue;
                 }
             };
 
-            let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
             paths.sort_by_cached_key(orden_de_windows);
 
             for path in paths {

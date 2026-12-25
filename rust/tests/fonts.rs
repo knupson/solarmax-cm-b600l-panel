@@ -1,4 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use vmaxpanel::layout::model::Font;
 use vmaxpanel::render::fonts::{Cara, FontResolver};
 
@@ -89,13 +91,23 @@ fn test_nonexistent_extra_dir_does_not_crash() {
 fn test_unlistable_dir_is_skipped_once_and_index_is_still_cached() {
     let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_unlistable");
     let _ = std::fs::create_dir_all(&tmp_dir);
+    let intentos = Arc::new(AtomicUsize::new(0));
+    let (roto, cuenta) = (tmp_dir.clone(), intentos.clone());
 
-    let r = FontResolver::new(vec![tmp_dir.clone()]);
-    let idx1 = r.index();
-    assert!(idx1.contains_key("consolas"));
+    let r = FontResolver::with_lister(vec![tmp_dir.clone()], move |d: &Path| {
+        if d == roto {
+            cuenta.fetch_add(1, Ordering::SeqCst);
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+        Ok(std::fs::read_dir(d)?.flatten().map(|e| e.path()).collect())
+    });
 
-    let idx2 = r.index();
-    assert_eq!(idx1.len(), idx2.len());
+    assert!(r.index().contains_key("consolas"));
+    r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+    r.resolve(&Font::new("NoExiste", 20, false, vec![]), 1.0);
+    assert!(r.index().contains_key("consolas"));
+    assert_eq!(intentos.load(Ordering::SeqCst), 1);
+    assert_eq!(r.unreadable_dirs(), [tmp_dir.clone()].into());
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
@@ -409,7 +421,7 @@ fn test_resolved_face_keeps_the_file_in_memory() {
     assert_eq!(f.get_length("CPU 58 °C"), 135.0);
     assert_eq!(f.get_name().0, "Consolas");
     // Los dos tamaños comparten los mismos bytes.
-    assert!(std::sync::Arc::ptr_eq(&f.data(), &otro.data()));
+    assert!(Arc::ptr_eq(&f.data(), &otro.data()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
