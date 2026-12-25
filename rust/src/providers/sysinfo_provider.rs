@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Once;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 
 use crate::metrics::{MetricSpec, Sample, Value, short_cpu_name, slug, spec_for};
 use crate::providers::Provider;
@@ -28,6 +29,11 @@ const SERVED: &[&str] = &[
     "clock.time_hms",
     "clock.date",
 ];
+
+#[inline]
+fn round_1_decimal(val: f64) -> f64 {
+    (val * 10.0).round() / 10.0
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MemorySample {
@@ -55,13 +61,13 @@ pub trait SysinfoSource: Send {
     fn cpu_clock(&mut self) -> Option<f64>;
     fn memory(&mut self) -> MemorySample;
     fn net_totals(&mut self) -> NetCounter;
-    fn net_per_nic(&mut self) -> BTreeMap<String, NetCounter>;
+    fn net_per_nic(&mut self) -> Vec<(String, NetCounter)>;
     fn net_if_stats(&mut self) -> Vec<(String, NetIfStat)>;
+    fn remove_nic(&mut self, _name: &str) {}
 }
 
 pub struct RealSysinfoSource {
     sys: Option<System>,
-    networks: Option<Networks>,
 }
 
 impl RealSysinfoSource {
@@ -76,8 +82,7 @@ impl RealSysinfoSource {
         if let Some(ref mut s) = sys {
             let _ = s.refresh_cpu_usage();
         }
-        let networks = Networks::new_with_refreshed_list().ok();
-        Self { sys, networks }
+        Self { sys }
     }
 }
 
@@ -115,7 +120,7 @@ impl SysinfoSource for RealSysinfoSource {
             return 0.0;
         };
         let _ = s.refresh_cpu_usage();
-        (s.global_cpu_usage() as f64).clamp(0.0, 100.0)
+        round_1_decimal((s.global_cpu_usage() as f64).clamp(0.0, 100.0))
     }
 
     fn cpu_clock(&mut self) -> Option<f64> {
@@ -139,7 +144,7 @@ impl SysinfoSource for RealSysinfoSource {
         let total = s.total_memory();
         let used = s.used_memory();
         let percent = if total > 0 {
-            (used as f64 / total as f64) * 100.0
+            round_1_decimal((used as f64 / total as f64) * 100.0)
         } else {
             0.0
         };
@@ -151,30 +156,24 @@ impl SysinfoSource for RealSysinfoSource {
     }
 
     fn net_totals(&mut self) -> NetCounter {
-        let Some(ref mut nets) = self.networks else {
-            return NetCounter::default();
-        };
-        let _ = nets.refresh(false);
+        let nics = query_windows_interfaces();
         let mut total = NetCounter::default();
-        for (_, data) in nets.iter() {
-            total.bytes_recv = total.bytes_recv.saturating_add(data.total_received());
-            total.bytes_sent = total.bytes_sent.saturating_add(data.total_transmitted());
+        for nic in nics {
+            total.bytes_recv = total.bytes_recv.saturating_add(nic.bytes_recv);
+            total.bytes_sent = total.bytes_sent.saturating_add(nic.bytes_sent);
         }
         total
     }
 
-    fn net_per_nic(&mut self) -> BTreeMap<String, NetCounter> {
-        let Some(ref mut nets) = self.networks else {
-            return BTreeMap::new();
-        };
-        let _ = nets.refresh(false);
-        nets.iter()
-            .map(|(name, data)| {
+    fn net_per_nic(&mut self) -> Vec<(String, NetCounter)> {
+        query_windows_interfaces()
+            .into_iter()
+            .map(|nic| {
                 (
-                    name.to_string_lossy().into_owned(),
+                    nic.alias,
                     NetCounter {
-                        bytes_recv: data.total_received(),
-                        bytes_sent: data.total_transmitted(),
+                        bytes_recv: nic.bytes_recv,
+                        bytes_sent: nic.bytes_sent,
                     },
                 )
             })
@@ -182,21 +181,16 @@ impl SysinfoSource for RealSysinfoSource {
     }
 
     fn net_if_stats(&mut self) -> Vec<(String, NetIfStat)> {
-        let win_stats = windows_if_stats();
-        let Some(ref nets) = self.networks else {
-            return win_stats.into_iter().collect();
-        };
-        nets.iter()
-            .map(|(name, data)| {
-                let name_str = name.to_string_lossy().into_owned();
-                if let Some(&st) = win_stats.get(&name_str) {
-                    (name_str, st)
-                } else {
-                    let is_up = !data.ip_networks().is_empty()
-                        || data.total_received() > 0
-                        || data.total_transmitted() > 0;
-                    (name_str, NetIfStat { is_up, speed_mbps: 0 })
-                }
+        query_windows_interfaces()
+            .into_iter()
+            .map(|nic| {
+                (
+                    nic.alias,
+                    NetIfStat {
+                        is_up: nic.is_up,
+                        speed_mbps: nic.speed_mbps,
+                    },
+                )
             })
             .collect()
     }
@@ -213,35 +207,43 @@ pub struct FakeSysinfoSource {
     pub mem: MemorySample,
     pub total_net: NetCounter,
     pub step_net: NetCounter,
-    pub nics: BTreeMap<String, NetCounter>,
+    pub nics: Vec<(String, NetCounter)>,
     pub step_nic: NetCounter,
     pub if_stats: Vec<(String, NetIfStat)>,
 }
 
+impl FakeSysinfoSource {
+    pub fn remove_nic(&mut self, name: &str) {
+        self.nics.retain(|(n, _)| n != name);
+        self.if_stats.retain(|(n, _)| n != name);
+    }
+}
+
 impl Default for FakeSysinfoSource {
     fn default() -> Self {
-        let mut nics = BTreeMap::new();
-        nics.insert(
-            "Ethernet".into(),
-            NetCounter {
-                bytes_recv: 10_000,
-                bytes_sent: 5_000,
-            },
-        );
-        nics.insert(
-            "Wi-Fi 2".into(),
-            NetCounter {
-                bytes_recv: 2_000,
-                bytes_sent: 1_000,
-            },
-        );
-        nics.insert(
-            "Loopback Pseudo-Interface 1".into(),
-            NetCounter {
-                bytes_recv: 99_000,
-                bytes_sent: 99_000,
-            },
-        );
+        let nics = vec![
+            (
+                "Ethernet".into(),
+                NetCounter {
+                    bytes_recv: 10_000,
+                    bytes_sent: 5_000,
+                },
+            ),
+            (
+                "Wi-Fi 2".into(),
+                NetCounter {
+                    bytes_recv: 2_000,
+                    bytes_sent: 1_000,
+                },
+            ),
+            (
+                "Loopback Pseudo-Interface 1".into(),
+                NetCounter {
+                    bytes_recv: 99_000,
+                    bytes_sent: 99_000,
+                },
+            ),
+        ];
         Self {
             timestamp: 1_755_000_000.0,
             step_seconds: 1.0,
@@ -329,9 +331,9 @@ impl SysinfoSource for FakeSysinfoSource {
         current
     }
 
-    fn net_per_nic(&mut self) -> BTreeMap<String, NetCounter> {
+    fn net_per_nic(&mut self) -> Vec<(String, NetCounter)> {
         let current = self.nics.clone();
-        for c in self.nics.values_mut() {
+        for (_, c) in self.nics.iter_mut() {
             c.bytes_recv = c.bytes_recv.saturating_add(self.step_nic.bytes_recv);
             c.bytes_sent = c.bytes_sent.saturating_add(self.step_nic.bytes_sent);
         }
@@ -340,6 +342,11 @@ impl SysinfoSource for FakeSysinfoSource {
 
     fn net_if_stats(&mut self) -> Vec<(String, NetIfStat)> {
         self.if_stats.clone()
+    }
+
+    fn remove_nic(&mut self, name: &str) {
+        self.nics.retain(|(n, _)| n != name);
+        self.if_stats.retain(|(n, _)| n != name);
     }
 }
 
@@ -350,7 +357,7 @@ pub struct SysinfoProvider {
     date_fmt: Option<String>,
     cpu_name: String,
     prev: (u64, u64, f64),
-    nics: BTreeMap<String, String>,
+    nics: Vec<(String, String)>,
     net_name: String,
     prev_nic: BTreeMap<String, (u64, u64, f64)>,
 }
@@ -370,6 +377,10 @@ impl SysinfoProvider {
 
     pub fn with_source(source: impl SysinfoSource + 'static) -> Self {
         Self::with_source_and_date_fmt(source, None)
+    }
+
+    pub fn source_mut(&mut self) -> &mut dyn SysinfoSource {
+        &mut *self.source
     }
 
     pub fn with_source_and_date_fmt(
@@ -411,13 +422,14 @@ impl SysinfoProvider {
         self.date(timestamp)
     }
 
-    fn adaptadores(source: &mut dyn SysinfoSource) -> BTreeMap<String, String> {
+    fn adaptadores(source: &mut dyn SysinfoSource) -> Vec<(String, String)> {
         let contadores = source.net_per_nic();
-        let mut out = BTreeMap::new();
-        for nombre in contadores.keys() {
-            let sl = slug(nombre);
-            if !sl.is_empty() && !nombre.to_ascii_lowercase().contains("loopback") {
-                out.insert(sl, nombre.clone());
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (nombre, _) in contadores {
+            let sl = slug(&nombre);
+            if !sl.is_empty() && !nombre.to_ascii_lowercase().contains("loopback") && seen.insert(sl.clone()) {
+                out.push((sl, nombre));
             }
         }
         out
@@ -450,7 +462,7 @@ impl SysinfoProvider {
     }
 
     fn net_rate_por_adaptador(&mut self, ahora: f64) -> BTreeMap<String, Option<f64>> {
-        let contadores = self.source.net_per_nic();
+        let contadores: BTreeMap<String, NetCounter> = self.source.net_per_nic().into_iter().collect();
         let mut out = BTreeMap::new();
         for (sl, nombre) in &self.nics {
             let Some(c) = contadores.get(nombre) else {
@@ -492,7 +504,7 @@ impl Provider for SysinfoProvider {
 
     fn metrics(&self) -> Vec<String> {
         let mut ids: BTreeSet<String> = SERVED.iter().map(|&s| s.to_string()).collect();
-        for sl in self.nics.keys() {
+        for (sl, _) in &self.nics {
             ids.insert(format!("net.{sl}.down"));
             ids.insert(format!("net.{sl}.up"));
         }
@@ -513,11 +525,11 @@ impl Provider for SysinfoProvider {
             "cpu.name_short".into(),
             Value::Text(short_cpu_name(&self.cpu_name).to_uppercase()),
         );
-        sample.insert("cpu.load".into(), Value::Num(cpu_load));
+        sample.insert("cpu.load".into(), Value::Num(round_1_decimal(cpu_load)));
         if let Some(mhz) = freq {
             sample.insert("cpu.clock".into(), Value::Num(mhz));
         }
-        sample.insert("mem.load".into(), Value::Num(vm.percent));
+        sample.insert("mem.load".into(), Value::Num(round_1_decimal(vm.percent)));
         sample.insert("mem.used".into(), Value::Num(vm.used_bytes as f64 / gib));
         sample.insert("mem.total".into(), Value::Num(vm.total_bytes as f64 / gib));
         sample.insert("net.down".into(), Value::Num(down));
@@ -631,50 +643,60 @@ pub fn strftime_local(fmt: &str, timestamp: f64) -> String {
     String::from_utf16_lossy(&buf[..written])
 }
 
-#[link(name = "iphlpapi")]
-unsafe extern "system" {
-    fn GetIfTable2(table: *mut *mut u8) -> u32;
-    fn FreeMibTable(memory: *mut u8);
+#[derive(Debug, Clone)]
+struct WinNicInfo {
+    alias: String,
+    bytes_recv: u64,
+    bytes_sent: u64,
+    is_up: bool,
+    speed_mbps: u64,
 }
 
-fn windows_if_stats() -> BTreeMap<String, NetIfStat> {
-    const MIB_IF_ROW2_SIZE: usize = 1352;
-    const TABLE_ROWS_OFFSET: usize = 8;
-    const ALIAS_OFFSET: usize = 28;
-    const ALIAS_LEN: usize = 257;
-    const OPER_STATUS_OFFSET: usize = 1156;
-    const TX_SPEED_OFFSET: usize = 1192;
-
-    let mut table: *mut u8 = std::ptr::null_mut();
-    if unsafe { GetIfTable2(&mut table) } != 0 || table.is_null() {
-        return BTreeMap::new();
+fn query_windows_interfaces() -> Vec<WinNicInfo> {
+    let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    let res = unsafe { GetIfTable2(&mut table_ptr) };
+    if res.is_err() || table_ptr.is_null() {
+        return Vec::new();
     }
-    let mut out = BTreeMap::new();
+
+    let mut out = Vec::new();
     unsafe {
-        let num_entries = *(table as *const u32) as usize;
-        let rows_base = table.add(TABLE_ROWS_OFFSET);
+        let num_entries = (*table_ptr).NumEntries as usize;
+        let rows = (*table_ptr).Table.as_ptr();
         for i in 0..num_entries {
-            let row = rows_base.add(i * MIB_IF_ROW2_SIZE);
-            let alias_ptr = row.add(ALIAS_OFFSET) as *const u16;
-            let slice = std::slice::from_raw_parts(alias_ptr, ALIAS_LEN);
-            let end = slice.iter().position(|&c| c == 0).unwrap_or(ALIAS_LEN);
-            if end == 0 {
+            let row = &*rows.add(i);
+
+            // InterfaceAndOperStatusFlags: bit 1 es FilterInterface
+            if (row.InterfaceAndOperStatusFlags._bitfield & 0x02) != 0 {
                 continue;
             }
-            let name = String::from_utf16_lossy(&slice[..end]);
-            let oper_status = *(row.add(OPER_STATUS_OFFSET) as *const i32);
-            let tx_speed = *(row.add(TX_SPEED_OFFSET) as *const u64);
-            let speed_mbps = if tx_speed == u64::MAX {
+            // OperStatus 6 es IfOperStatusNotPresent
+            if row.OperStatus.0 == 6 {
+                continue;
+            }
+
+            let len = row.Alias.iter().position(|&c| c == 0).unwrap_or(row.Alias.len());
+            if len == 0 {
+                continue;
+            }
+            let alias = String::from_utf16_lossy(&row.Alias[..len]);
+
+            let is_up = row.OperStatus.0 == 1; // IfOperStatusUp
+            let speed_mbps = if row.TransmitLinkSpeed == u64::MAX {
                 0
             } else {
-                tx_speed / 1_000_000
+                row.TransmitLinkSpeed / 1_000_000
             };
-            out.entry(name).or_insert(NetIfStat {
-                is_up: oper_status == 1,
+
+            out.push(WinNicInfo {
+                alias,
+                bytes_recv: row.InOctets,
+                bytes_sent: row.OutOctets,
+                is_up,
                 speed_mbps,
             });
         }
-        FreeMibTable(table);
+        FreeMibTable(table_ptr as *const _ as *const _);
     }
     out
 }
