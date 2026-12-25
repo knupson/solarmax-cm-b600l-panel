@@ -378,7 +378,9 @@ fn test_rect_without_fill_or_stroke_draws_nothing() {
 fn texto_se_dibuja_aunque_el_archivo_de_fuente_se_borre_despues_de_resolver() {
     let tmp = support::TempDir::new();
     let copia = tmp.path().join("copia.ttf");
-    let consolas = FontResolver::default().index()["consolas"]["regular"].path.clone();
+    let consolas = FontResolver::default().index()["consolas"]["regular"]
+        .path
+        .clone();
     std::fs::copy(consolas, &copia).unwrap();
     let fonts = FontResolver::new(vec![tmp.path().to_path_buf()]);
     let layout = schema::build(
@@ -411,8 +413,8 @@ fn test_image_resize_premultiplies_alpha_like_pillow() {
     // Fila 16 de Pillow: 8x8, mitad roja opaca y mitad verde transparente, a 32x32
     // con LANCZOS y pegado sobre negro. El verde nunca aparece.
     const ROJO: [u8; 32] = [
-        255, 255, 255, 255, 255, 255, 255, 251, 247, 250, 255, 255, 255, 255, 232, 166, 89, 23,
-        0, 0, 0, 0, 5, 8, 4, 0, 0, 0, 0, 0, 0, 0,
+        255, 255, 255, 255, 255, 255, 255, 251, 247, 250, 255, 255, 255, 255, 232, 166, 89, 23, 0,
+        0, 0, 0, 5, 8, 4, 0, 0, 0, 0, 0, 0, 0,
     ];
     let tmp = support::TempDir::new();
     image::RgbaImage::from_fn(8, 8, |x, _| {
@@ -438,4 +440,52 @@ fn test_image_resize_premultiplies_alpha_like_pillow() {
             "x={x}: {p:?}, Pillow da ({rojo}, 0, 0)"
         );
     }
+}
+
+#[test]
+fn imagen_mayor_que_cuatro_paneles_no_se_dibuja() {
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+        .save(tmp.path().join("logo.png"))
+        .unwrap();
+    // El lienzo es de 640x400: 4000x4000 pasa de cuatro veces su área.
+    for side in [4_000, 100_000, i32::MAX] {
+        let im = paint(
+            widget("image", json!({"w":side,"h":side})),
+            None,
+            1.,
+            &[],
+            tmp.path(),
+        );
+        assert!(bbox(&im).is_none(), "lado {side}");
+    }
+}
+
+#[test]
+fn arco_con_radio_enorme_termina_rapido() {
+    let started = std::time::Instant::now();
+    for extra in [
+        json!({"r":1_000_000_000}),
+        json!({"r":1_000_000_000,"thickness":i32::MAX}),
+        json!({"r":i32::MAX,"sweep":359}),
+    ] {
+        render("arc", extra, Some(50.0));
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn imagen_en_tira_desmesurada_no_se_dibuja() {
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+        .save(tmp.path().join("logo.png"))
+        .unwrap();
+    let im = paint(
+        widget("image", json!({"w":1,"h":500_000})),
+        None,
+        1.,
+        &[],
+        tmp.path(),
+    );
+    assert!(bbox(&im).is_none());
 }
