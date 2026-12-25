@@ -412,3 +412,15 @@ fn test_resolved_face_keeps_the_file_in_memory() {
     assert!(std::sync::Arc::ptr_eq(&f.data(), &otro.data()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+// Python guarda las familias faltantes en un set.
+#[test]
+fn test_missing_families_are_reported_once() {
+    let r = FontResolver::default();
+    for (familia, size) in [("NoExisteB", 20), ("NoExisteA", 20), ("NoExisteB", 30), ("noexisteb", 40)] {
+        r.resolve(&Font::new(familia, size, false, vec![]), 1.0);
+    }
+    r.resolve(&Font::new("NoExisteA", 20, true, vec![]), 1.0);
+    // Sin repetidos y en orden de primera aparición; las mayúsculas cuentan, como en el set.
+    assert_eq!(r.missing(), ["NoExisteB", "NoExisteA", "noexisteb"]);
+}

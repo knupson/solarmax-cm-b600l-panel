@@ -438,7 +438,12 @@ impl FontResolver {
         if let Some(c) = self.cara_de(&font.family, font.bold) {
             return (Some(c), None);
         }
-        self.missing.lock().unwrap().push(font.family.clone());
+        {
+            let mut missing = self.missing.lock().unwrap();
+            if !missing.contains(&font.family) {
+                missing.push(font.family.clone());
+            }
+        }
         for alt in &font.fallbacks {
             if let Some(c) = self.cara_de(alt, font.bold) {
                 self.substitutions
