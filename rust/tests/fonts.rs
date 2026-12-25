@@ -347,7 +347,9 @@ fn test_index_matches_python_entry_by_entry() {
     for (familia, slots) in FontResolver::default().index() {
         for (slot, cara) in slots {
             let clave = format!("{familia}|{slot}");
-            if !ausentes.contains(&clave) {
+            // Sólo lo que la fixture conoce: otra máquina (el runner de CI) trae
+            // familias que ésta no tenía, y eso no es una diferencia con Python.
+            if esperado.contains_key(&clave) {
                 obtenido.insert(clave, (normal(&cara.path), u64::from(cara.index)));
             }
         }
