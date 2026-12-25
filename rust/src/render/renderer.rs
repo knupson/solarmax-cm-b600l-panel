@@ -266,6 +266,41 @@ pub fn to_jpeg(img: &Pixmap, rotate: u16, quality: u8) -> Vec<u8> {
             jpeg_encoder::ColorType::Rgb,
         )
         .expect("no se pudo codificar JPEG");
+    como_pillow(&out)
+}
+
+/// Reescribe la cabecera con la estructura de Pillow, la única que vio el
+/// decodificador del panel: JFIF 1.01, componentes 1,2,3 (jpeg-encoder usa 0,1,2
+/// y no deja elegirlos) y SOF0 después de las tablas de cuantización.
+fn como_pillow(jpeg: &[u8]) -> Vec<u8> {
+    let mut segmentos = vec![];
+    let mut pos = 2;
+    loop {
+        let largo = usize::from(u16::from_be_bytes([jpeg[pos + 2], jpeg[pos + 3]]));
+        let mut s = jpeg[pos..pos + 2 + largo].to_vec();
+        pos += s.len();
+        // Los desplazamientos cuentan desde el FF del marcador.
+        match s[1] {
+            0xE0 => s[10] = 1,
+            0xC0 => (0..usize::from(s[9])).for_each(|i| s[10 + 3 * i] += 1),
+            0xDA => (0..usize::from(s[4])).for_each(|i| s[5 + 2 * i] += 1),
+            _ => {}
+        }
+        let fin = s[1] == 0xDA;
+        segmentos.push(s);
+        if fin {
+            break;
+        }
+    }
+    if let Some(sof) = segmentos.iter().position(|s| s[1] == 0xC0) {
+        let sof = segmentos.remove(sof);
+        let despues = segmentos.iter().rposition(|s| s[1] == 0xDB);
+        segmentos.insert(despues.map_or(1, |i| i + 1), sof);
+    }
+    let mut out = Vec::with_capacity(jpeg.len());
+    out.extend_from_slice(&jpeg[..2]);
+    segmentos.iter().for_each(|s| out.extend_from_slice(s));
+    out.extend_from_slice(&jpeg[pos..]);
     out
 }
 
