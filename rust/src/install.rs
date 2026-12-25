@@ -317,6 +317,8 @@ pub struct InstallOptions {
     pub working_dir: PathBuf,
     pub log: Option<PathBuf>,
     pub temp_dir: PathBuf,
+    /// Dónde recordar el perfil instalado. `None` = no recordar (tests).
+    pub prefs: Option<PathBuf>,
 }
 impl InstallOptions {
     pub fn new(anchor: &Anchor) -> Self {
@@ -334,6 +336,7 @@ impl InstallOptions {
             working_dir: anchor.root().to_path_buf(),
             log: Some(anchor.log_path()),
             temp_dir: std::env::temp_dir(),
+            prefs: Some(anchor.prefs_path()),
         }
     }
 }
@@ -485,6 +488,9 @@ pub fn instalar(
         }
     };
     if code == 0 {
+        if let Some(prefs) = &options.prefs {
+            crate::app::save_profile_pref(profile_path, prefs);
+        }
         lines.push(format!(
             "Tarea {TAREA} registrada: la bandeja arranca al iniciar sesión."
         ));

@@ -1,4 +1,8 @@
 mod support;
+#[path = "support/panel.rs"]
+mod panel;
+#[path = "support/entorno.rs"]
+mod entorno;
 
 use serde_json::{Value, json};
 use std::{
@@ -297,10 +301,63 @@ fn test_a_roundtrip_keeps_the_profile_byte_identical() {
         fs::read(&e.perfil).unwrap()
     );
 }
-// no aplica: test_the_cli_exports_the_current_profile; el despacho CLI pertenece a la Task 11, ausente en esta rama.
-// no aplica: test_the_cli_import_reports_where_it_landed; el despacho CLI pertenece a la Task 11.
-// no aplica: test_the_cli_import_of_a_broken_bundle_fails_loudly; el despacho CLI pertenece a la Task 11.
-// no aplica: test_the_cli_export_refuses_to_overwrite_silently; la confirmación CLI pertenece a la Task 11; export_profile permite reemplazar, como Python.
+// El CLI usa las carpetas del ancla: `<root>/vmaxpanel/{profiles,assets}`.
+fn cli_en(root: &Path, args: &[&std::ffi::OsStr]) -> (entorno::Entorno, i32) {
+    let mut c = entorno::Entorno::new(root);
+    let code = c.run(args);
+    (c, code)
+}
+fn cli_exporta(e: &Entorno, salida: &Path) -> (entorno::Entorno, i32) {
+    let assets = e.root.join("vmaxpanel/assets");
+    fs::create_dir_all(&assets).unwrap();
+    fs::copy(e.assets.join("fondo.mp4"), assets.join("fondo.mp4")).unwrap();
+    cli_en(
+        &e.root,
+        &[
+            "--profile".as_ref(),
+            e.perfil.as_os_str(),
+            "--exportar".as_ref(),
+            salida.as_os_str(),
+        ],
+    )
+}
+#[test]
+fn test_the_cli_exports_the_current_profile() {
+    let e = Entorno::new();
+    let salida = e.root.join("salida.vmaxpanel");
+    let (c, code) = cli_exporta(&e, &salida);
+    assert_eq!(code, 0, "{}", c.out());
+    assert!(salida.exists());
+    assert!(c.out().contains("fondo.mp4"));
+}
+#[test]
+fn test_the_cli_import_reports_where_it_landed() {
+    let e = Entorno::new();
+    e.export();
+    let destino = e.root.join("destino");
+    let (c, code) = cli_en(&destino, &["--importar".as_ref(), e.zip.as_os_str()]);
+    assert_eq!(code, 0, "{}", c.out());
+    assert!(destino.join("vmaxpanel/profiles/mio.json").exists());
+    assert!(c.out().contains("mio.json"));
+}
+#[test]
+fn test_the_cli_import_of_a_broken_bundle_fails_loudly() {
+    let e = Entorno::new();
+    let falso = e.root.join("x.vmaxpanel");
+    fs::write(&falso, b"no soy un zip").unwrap();
+    let (c, code) = cli_en(&e.root, &["--importar".as_ref(), falso.as_os_str()]);
+    assert_eq!(code, 2);
+    assert!(c.out().to_lowercase().contains("bundle"));
+}
+#[test]
+fn test_the_cli_export_refuses_to_overwrite_silently() {
+    let e = Entorno::new();
+    let salida = e.root.join("s.vmaxpanel");
+    assert_eq!(cli_exporta(&e, &salida).1, 0);
+    let (c, code) = cli_exporta(&e, &salida);
+    assert_eq!(code, 2);
+    assert!(c.out().contains("already exists"));
+}
 #[test]
 fn test_a_profile_with_crlf_survives_the_roundtrip() {
     let e = Entorno::new();

@@ -21,6 +21,7 @@ use crate::layout::model::{Layout, Size, Widget};
 use crate::metrics::Sample;
 use crate::paths::Anchor;
 use crate::providers::Registry;
+use crate::render::background::{default_video_factory, ffmpeg_factory};
 use crate::render::fonts::FontResolver;
 use crate::render::renderer::{History, Renderer, to_jpeg};
 use crate::transport::{LinkError, PanelLink};
@@ -94,6 +95,9 @@ pub struct EngineConfig {
     /// `None` = para siempre; los tests lo acotan.
     pub max_iterations: Option<u64>,
     pub history_len: usize,
+    /// Cuánto esperar el primer cuadro de un fondo de video. `--once` manda uno
+    /// solo y con la espera normal saldría como color plano.
+    pub espera_video: Option<Duration>,
 }
 
 impl EngineConfig {
@@ -105,6 +109,7 @@ impl EngineConfig {
             reconnect_backoff: vec![1.0, 2.0, 5.0, 10.0],
             max_iterations: None,
             history_len: 320,
+            espera_video: None,
         }
     }
 }
@@ -396,12 +401,17 @@ impl Engine {
         let Size { width, height } = link.geometry;
         core.link = Some(link);
         core.desde = self.clock.time();
-        core.renderer = Some(Box::new(Renderer::with_panel_size(
+        let anchor = &core.cfg.anchor;
+        let video = match core.cfg.espera_video {
+            Some(espera) => ffmpeg_factory(anchor.lib_dir(), espera),
+            None => default_video_factory(anchor),
+        };
+        core.renderer = Some(Box::new(Renderer::with_video(
             layout,
             FontResolver::default(),
-            &core.cfg.anchor,
-            width as u32,
-            height as u32,
+            anchor,
+            Some((width as u32, height as u32)),
+            video,
         )));
         self.publicar(core);
         Ok(())

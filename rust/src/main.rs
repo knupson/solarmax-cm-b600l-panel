@@ -1,15 +1,11 @@
+// Subsistema GUI: la tarea del logon no abre consola. `cli::adjuntar_consola` recupera
+// la del padre para que los flags de consola impriman.
+#![windows_subsystem = "windows"]
+
 fn main() {
-    // Gancho oculto para la paridad de métricas; el CLI completo lo absorbe después.
-    let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == "--volcar-metricas") {
-        let Some(destino) = args.next() else {
-            eprintln!("--volcar-metricas necesita un archivo de salida");
-            std::process::exit(2);
-        };
-        if let Err(e) = vmaxpanel::providers::volcar_metricas(destino.as_ref()) {
-            eprintln!("{e:#}");
-            std::process::exit(1);
-        }
-    }
-    std::process::exit(0);
+    vmaxpanel::cli::adjuntar_consola();
+    let code = vmaxpanel::cli::main(std::env::args_os().skip(1).collect());
+    // process::exit no vacía el buffer de stdout.
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    std::process::exit(code);
 }

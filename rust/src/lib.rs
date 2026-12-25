@@ -1,5 +1,7 @@
 //! VMax Panel: driver del panel Solarmax CM-B600L, port a Rust de `vmaxpanel/` (Python).
 
+pub mod app;
+pub mod cli;
 pub mod layout;
 pub mod paths;
 pub mod metrics;

@@ -1,4 +1,8 @@
 mod support;
+#[path = "support/panel.rs"]
+mod panel;
+#[path = "support/entorno.rs"]
+mod entorno;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -31,6 +35,7 @@ impl Env {
             working_dir: root.clone(),
             log: Some(root.join("l.log")),
             temp_dir: root.clone(),
+            prefs: None,
         };
         Self {
             _tmp: tmp,
@@ -231,9 +236,71 @@ fn test_uninstalling_a_task_that_is_not_there_is_not_an_error() {
     assert_eq!(c, 0);
     assert!(l.join(" ").contains("no estaba registrada"));
 }
-// no aplica: test_the_cli_diagnoses_without_touching_anything; despacho CLI de la Task 11, ausente en esta rama.
-// no aplica: test_the_cli_install_flag_reaches_the_installer; despacho CLI de la Task 11.
-// no aplica: test_the_cli_uninstall_flag_reaches_the_installer; despacho CLI de la Task 11.
+fn cli_args(e: &Env, flag: &str) -> (entorno::Entorno, i32) {
+    let mut c = entorno::Entorno::new(&e.root);
+    let code = c.run(&["--profile".as_ref(), e.profile.as_os_str(), flag.as_ref()]);
+    (c, code)
+}
+#[test]
+fn test_the_cli_diagnoses_without_touching_anything() {
+    let e = Env::new();
+    let (c, code) = cli_args(&e, "--diagnostico");
+    assert_eq!(code, 0, "{}", c.out());
+    assert!(c.llamadas.lock().unwrap().is_empty());
+    assert!(c.out().contains("profile"));
+}
+#[test]
+fn test_the_cli_install_flag_reaches_the_installer() {
+    let e = Env::new();
+    let mut c = entorno::Entorno::new(&e.root);
+    let xml = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let visto = xml.clone();
+    c.env.runner = Box::new(move |argv| {
+        // El XML temporal se borra al volver: se lee acá.
+        let bytes = fs::read(&argv[5]).unwrap();
+        let wide: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        *visto.lock().unwrap() = String::from_utf16(&wide).unwrap();
+        (0, String::new())
+    });
+    let code = c.run(&[
+        "--profile".as_ref(),
+        e.profile.as_os_str(),
+        "--instalar".as_ref(),
+    ]);
+    assert_eq!(code, 0, "{}", c.out());
+    assert!(xml.lock().unwrap().contains(e.profile.to_str().unwrap()));
+    assert!(c.out().contains("Installing VMax Panel with profile"));
+    // Con el registro hecho, el perfil queda recordado para la bandeja.
+    let prefs = fs::read_to_string(e.root.join("vmaxpanel-prefs.json")).unwrap();
+    assert!(prefs.contains("vitals.json"));
+}
+#[test]
+fn test_the_cli_uninstall_flag_reaches_the_installer() {
+    let e = Env::new();
+    let (c, code) = cli_args(&e, "--desinstalar");
+    assert_eq!(code, 0);
+    assert!(c.llamadas.lock().unwrap()[0].contains(&"/Delete".into()));
+    assert!(c.out().contains("borrada"));
+}
+#[test]
+fn un_registro_fallido_no_recuerda_el_perfil() {
+    let mut e = Env::new();
+    let prefs = e.root.join("vmaxpanel-prefs.json");
+    e.options.prefs = Some(prefs.clone());
+    let (code, _) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |_| {
+        (1, "no".into())
+    });
+    assert_eq!(code, 1);
+    assert!(!prefs.exists());
+    let (code, _) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |_| {
+        (0, String::new())
+    });
+    assert_eq!(code, 0);
+    assert!(prefs.exists());
+}
 #[test]
 fn test_a_port_already_in_use_says_who_probably_has_it() {
     let mut e = Env::new();
@@ -327,7 +394,14 @@ fn test_stopping_does_not_touch_an_unrelated_python() {
     );
     assert_eq!(k, [3]);
 }
-// no aplica: test_the_cli_has_a_stop_flag; despacho CLI de la Task 11.
+#[test]
+fn test_the_cli_has_a_stop_flag() {
+    let e = Env::new();
+    let (c, code) = cli_args(&e, "--parar");
+    assert_eq!(code, 0);
+    assert!(c.llamadas.lock().unwrap()[0].contains(&"/End".into()));
+    assert!(c.out().contains("No quedaron procesos"));
+}
 #[test]
 fn test_a_process_it_cannot_inspect_is_reported_not_ignored() {
     let (c, l, _, _) = stop(vec![(999, "python.exe".into(), None)], true, 0);

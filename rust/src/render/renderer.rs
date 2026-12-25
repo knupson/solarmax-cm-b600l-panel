@@ -101,8 +101,25 @@ impl Renderer {
         w: u32,
         h: u32,
     ) -> Self {
+        Self::with_video(
+            layout,
+            fonts,
+            anchor,
+            Some((w, h)),
+            default_video_factory(anchor),
+        )
+    }
+    /// Con la fábrica de video ya puesta, para no abrir ffmpeg dos veces.
+    pub fn with_video(
+        layout: Layout,
+        fonts: FontResolver,
+        anchor: &Anchor,
+        panel: Option<(u32, u32)>,
+        factory: VideoFactory,
+    ) -> Self {
         let mut out = Self::sin_fondo(layout.clone(), fonts, anchor);
-        out.panel_size = Some(Size::new(w as i32, h as i32));
+        out.video_factory = factory;
+        out.panel_size = panel.map(|(w, h)| Size::new(w as i32, h as i32));
         out.set_layout(layout);
         out
     }
@@ -231,11 +248,8 @@ impl Drop for Renderer {
     }
 }
 
-pub fn to_jpeg(img: &Pixmap, rotate: u16, quality: u8) -> Vec<u8> {
-    assert!(
-        [0, 90, 180, 270].contains(&rotate),
-        "rotación inválida: {rotate}"
-    );
+/// El cuadro en RGB, que es lo que guarda Python (PNG y JPEG sin canal alfa).
+pub fn a_rgb(img: &Pixmap) -> image::RgbImage {
     let mut rgb = image::RgbImage::new(img.width(), img.height());
     for (i, p) in img.pixels().iter().enumerate() {
         let p = p.demultiply();
@@ -245,6 +259,15 @@ pub fn to_jpeg(img: &Pixmap, rotate: u16, quality: u8) -> Vec<u8> {
             image::Rgb([p.red(), p.green(), p.blue()]),
         );
     }
+    rgb
+}
+
+pub fn to_jpeg(img: &Pixmap, rotate: u16, quality: u8) -> Vec<u8> {
+    assert!(
+        [0, 90, 180, 270].contains(&rotate),
+        "rotación inválida: {rotate}"
+    );
+    let rgb = a_rgb(img);
     // Las rotaciones de Pillow son antihorarias; image las define horarias.
     let rgb = match rotate {
         90 => image::imageops::rotate270(&rgb),

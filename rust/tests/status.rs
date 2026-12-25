@@ -1,4 +1,8 @@
 mod support;
+#[path = "support/panel.rs"]
+mod panel;
+#[path = "support/entorno.rs"]
+mod entorno;
 use serde_json::{Value, json};
 use support::TempDir;
 use vmaxpanel::status::{StatusFile, describe};
@@ -138,14 +142,110 @@ fn test_a_paused_panel_is_not_reported_as_drawing() {
     assert!(!text.contains("STOPPED"));
 }
 
-// no aplica: test_the_app_publishes_its_state_while_it_runs; necesita PanelApp de Task 11.
-// no aplica: test_stopping_publishes_the_final_state; necesita PanelApp de Task 11.
-// no aplica: test_the_app_without_a_status_path_writes_nothing; necesita PanelApp de Task 11.
-// no aplica: test_pausing_publishes_that_it_is_paused_not_that_it_stopped; necesita PanelApp de Task 11.
-// no aplica: test_the_published_state_carries_the_problems; necesita PanelApp de Task 11.
-// no aplica: test_the_cli_reports_a_running_panel_with_code_zero; necesita cli::main de Task 11.
-// no aplica: test_the_cli_returns_one_when_the_panel_is_not_running; necesita cli::main de Task 11.
-// no aplica: test_a_status_file_that_cannot_be_written_is_reported_once; el aviso único pertenece a PanelApp, Task 11.
+// --- integración con la app ---
+
+#[test]
+fn test_the_app_publishes_its_state_while_it_runs() {
+    let d = TempDir::new();
+    let ruta = d.path().join("estado.json");
+    let app = panel::app_con_estado(d.path(), &ruta);
+    app.start().unwrap();
+    let archivo = StatusFile::new(&ruta);
+    assert!(panel::wait_until(20, || {
+        archivo
+            .read()
+            .is_some_and(|v| v["frames"].as_u64() > Some(0))
+    }));
+    let leido = archivo.read().unwrap();
+    assert_eq!(leido["running"], true);
+    assert_eq!(leido["pid"], std::process::id());
+    assert!(leido["profile"].as_str().is_some_and(|p| !p.is_empty()));
+    app.stop();
+}
+#[test]
+fn test_stopping_publishes_the_final_state() {
+    let d = TempDir::new();
+    let ruta = d.path().join("estado.json");
+    let app = panel::app_con_estado(d.path(), &ruta);
+    app.start().unwrap();
+    app.stop();
+    assert_eq!(StatusFile::new(&ruta).read().unwrap()["running"], false);
+}
+#[test]
+fn test_the_app_without_a_status_path_writes_nothing() {
+    let d = TempDir::new();
+    let (app, _) = panel::app_for(d.path(), None);
+    app.start().unwrap();
+    app.stop();
+    for entrada in std::fs::read_dir(d.path()).unwrap() {
+        let nombre = entrada.unwrap().file_name();
+        let nombre = nombre.to_string_lossy();
+        assert!(!nombre.contains("estado") && !nombre.contains("prefs"), "{nombre}");
+    }
+}
+#[test]
+fn test_pausing_publishes_that_it_is_paused_not_that_it_stopped() {
+    let d = TempDir::new();
+    let ruta = d.path().join("estado.json");
+    let app = panel::app_con_estado(d.path(), &ruta);
+    app.start().unwrap();
+    app.pause();
+    let leido = StatusFile::new(&ruta).read().unwrap();
+    assert_eq!(leido["paused"], true);
+    assert_eq!(leido["running"], false);
+}
+#[test]
+fn test_the_published_state_carries_the_problems() {
+    let d = TempDir::new();
+    let ruta = d.path().join("estado.json");
+    let app = panel::app_con_estado(d.path(), &ruta);
+    app.start().unwrap();
+    let archivo = StatusFile::new(&ruta);
+    assert!(panel::wait_until(20, || archivo.read().is_some()));
+    assert!(archivo.read().unwrap().get("problems").is_some());
+    app.stop();
+}
+
+// --- entrada por línea de comandos ---
+
+#[test]
+fn test_the_cli_reports_a_running_panel_with_code_zero() {
+    let d = TempDir::new();
+    let ruta = d.path().join("vmaxpanel-estado.json");
+    assert!(StatusFile::new(&ruta).write(
+        &json!({"running":true,"profile":"Apex","frames":9,"panel":"ok"})
+    ));
+    let mut c = entorno::Entorno::new(d.path());
+    assert_eq!(c.run(&["--estado".as_ref()]), 0);
+    assert!(c.out().contains("Apex"));
+}
+#[test]
+fn test_the_cli_returns_one_when_the_panel_is_not_running() {
+    let d = TempDir::new();
+    let mut c = entorno::Entorno::new(d.path());
+    assert_eq!(c.run(&["--estado".as_ref()]), 1);
+    assert!(c.out().contains("is not running"));
+}
+#[test]
+fn test_a_status_file_that_cannot_be_written_is_reported_once() {
+    let d = TempDir::new();
+    let avisos = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let a = avisos.clone();
+    let (mut cfg, _) = panel::config(d.path(), None);
+    cfg.status_path = Some(d.path().join("no/existe/estado.json"));
+    cfg.status_period = Some(0.02);
+    cfg.warn = Some(Box::new(move |m| a.lock().unwrap().push(m.to_owned())));
+    let app = vmaxpanel::app::PanelApp::new(panel::profile(d.path(), Some(30)), cfg);
+    app.start().unwrap();
+    assert!(panel::wait_until(20, || panel::frames(&app) >= 5));
+    app.stop();
+    let avisos = avisos.lock().unwrap();
+    let veces = avisos
+        .iter()
+        .filter(|m| m.contains("could not publish"))
+        .count();
+    assert_eq!(veces, 1, "{avisos:?}");
+}
 
 #[test]
 fn test_the_fps_is_shown_without_a_pointless_decimal() {
@@ -289,4 +389,25 @@ fn escrituras_concurrentes_publican_json_completo() {
         );
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+// Las claves que publica la app, en orden, son las de un archivo real de la versión
+// Python (con `profile_path`; la ruta y el pid del fixture están cambiados).
+#[test]
+fn la_app_publica_las_mismas_claves_que_python() {
+    let real: Value =
+        serde_json::from_str(include_str!("fixtures/estado-python-real.json")).unwrap();
+    let d = TempDir::new();
+    let ruta = d.path().join("estado.json");
+    let app = panel::app_con_estado(d.path(), &ruta);
+    app.start().unwrap();
+    assert!(panel::wait_until(20, || panel::frames(&app) >= 1));
+    let archivo = StatusFile::new(&ruta);
+    assert!(panel::wait_until(20, || archivo
+        .read()
+        .is_some_and(|v| v["frames"].as_u64() > Some(0))));
+    let mio = archivo.read().unwrap();
+    app.stop();
+    let claves = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(claves(&mio), claves(&real));
 }
