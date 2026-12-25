@@ -8,12 +8,13 @@ comes back at every logon.
 | | |
 |---|---|
 | Windows | 10 or 11 |
-| Python | 3.11 or newer, with `python.exe` on PATH |
+| Build | Rust toolchain (stable, MSVC), with `cargo` available |
 | Board | Gigabyte with the GSA1 ACPI-WMI interface, for CPU temperature, VRM temperature and VCore. Everything else works on any board |
 | Panel | Plugged in over USB. Windows shows it as `HL-VMAX-USB-Device` |
 | LCD Control | Closed, and its `LCD ControlPowerBoot` autostart task disabled. Only one program at a time can drive the panel |
 
-Python dependencies are `Pillow`, `pyserial` and `psutil`. They are installed for you below.
+Install the build toolchain with `winget install Rustlang.Rustup`, then reopen the console.
+The installer builds both executables from `rust/`; no separate language runtime is needed.
 
 ## The installer
 
@@ -35,15 +36,15 @@ From a console it is the same thing, and the flags below work on either:
 .\install.ps1
 ```
 
-It walks through the whole thing in order: finds Python, installs the dependencies, runs the
-diagnostic, renders a test frame to `%TEMP%\vmaxpanel-install-preview.png`, asks before
+It walks through the whole thing in order: finds Cargo, builds the release binaries, copies
+them to the repo root, runs the diagnostic, renders a test frame to `%TEMP%\vmaxpanel-install-preview.png`, asks before
 registering the logon task, and starts the panel.
 
 | Flag | What it does |
 |---|---|
-| `-Check` | Runs the checks and stops. Registers nothing, installs nothing |
+| `-Check` | Builds the binaries and runs the checks. Registers no task and starts no tray |
 | `-ProfilePath <file>` | The layout to install. Defaults to `vmaxpanel\profiles\apex.json` |
-| `-NoAutostart` | Installs the dependencies but does not register the logon task |
+| `-NoAutostart` | Builds the binaries but does not register the logon task |
 | `-Yes` | Answers the confirmation automatically, for unattended runs |
 
 Administrator rights are needed for the autostart step only: the task runs elevated, because
@@ -57,17 +58,25 @@ The same steps, one at a time. The last one needs an administrator console.
 ```powershell
 git clone https://github.com/knupson/solarmax-cm-b600l-panel
 cd solarmax-cm-b600l-panel
-pip install -r requirements.txt
-python -m vmaxpanel --diagnose
-python -m vmaxpanel --save preview.png
-python -m vmaxpanel --profile vmaxpanel\profiles\apex.json --install
+cargo build --release --manifest-path rust/Cargo.toml
+Copy-Item rust\target\release\vmaxpanel.exe .
+Copy-Item rust\target\release\vmaxpanelw.exe .
+.\vmaxpanel.exe --diagnose
+.\vmaxpanel.exe --save preview.png
+.\vmaxpanel.exe --profile vmaxpanel\profiles\apex.json --install
 ```
+
+Keep **both executables at the repo root**, beside `vmaxpanel/profiles/`. Profiles, status,
+preferences and logs are located relative to the executable; `--install` refuses to register
+a task if `vmaxpanel/profiles/` is missing there. `vmaxpanel.exe` is the console CLI;
+`vmaxpanelw.exe --bandeja` runs the tray and `vmaxpanelw.exe --editor` opens the egui editor
+without a console. Run tests with `cargo test --manifest-path rust/Cargo.toml`.
 
 `--save` writes a PNG without touching the panel: it is exactly what the panel will show.
 
 ## Reading the diagnostic
 
-`python -m vmaxpanel --diagnose` checks the dependencies, the sensor DLL, ffmpeg, the profile
+`.\vmaxpanel.exe --diagnose` checks the dependencies, the sensor DLL, ffmpeg, the profile
 and the panel, and marks each one:
 
 | Mark | Meaning |
@@ -102,7 +111,7 @@ copy **both** `LibreHardwareMonitorLib.dll` and `HidSharp.dll` into `vmaxpanel/l
 After copying the DLLs, check what you ended up with:
 
 ```powershell
-python -m vmaxpanel --diagnose
+.\vmaxpanel.exe --diagnose
 ```
 
 The `ring0` line names which driver that DLL would load, and lists any such driver loaded right
@@ -121,7 +130,7 @@ Without it a video background falls back to a flat colour.
 
 ## Autostart
 
-`--install` registers a scheduled task named **PanelVitals** that starts the tray at every
+`--install` registers a scheduled task named **PanelVitals** that runs `vmaxpanelw.exe --bandeja` at every
 logon, elevated, with the profile given on the command line. Installing again replaces it, so
 running it twice leaves a single task.
 

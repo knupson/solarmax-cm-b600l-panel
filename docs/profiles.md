@@ -118,7 +118,7 @@ after a text covers it.
   "rules": [ { "when": "> 85", "color": "#E5484D" } ] }
 ```
 
-`format` is a Python format string with exactly one unnamed field: `"{:.0f}%"`, `"{} MHz"`. When
+`format` uses the original Python-style format syntax with exactly one unnamed field: `"{:.0f}%"`, `"{} MHz"`. When
 the value is missing, the field becomes `--` and the rest of the template stays.
 
 `humanize` formats a value in a way a template cannot:
@@ -165,7 +165,7 @@ the panel comes up blank.
 To see where a profile stands on your machine before installing it:
 
 ```powershell
-python -m vmaxpanel --profile <file> --diagnose
+.\vmaxpanel.exe --profile <file> --diagnose
 ```
 
 The `metrics` line names every id with no source here. It never blocks anything: a profile with
@@ -218,6 +218,6 @@ name. Where each reading comes from is in [Hardware](hardware.md).
 | Position, format or colour of a value | The profile JSON |
 | Text labels, separators, frames, colour blocks | `label` and `rect` widgets in the same file |
 | Background | The profile's `background` block |
-| Which metrics exist | `vmaxpanel/metrics.py` |
+| Which metrics exist | `rust/src/metrics.rs` |
 | Where a metric comes from | `vmaxpanel/providers/` |
 | New sidecar sensors | `vmaxpanel/sensors.ps1` |

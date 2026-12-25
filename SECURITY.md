@@ -69,7 +69,7 @@ Two things were measured against this DLL rather than assumed, and both matter:
 there is no fallback, and the string is simply absent from the assembly. MSR and LPC access go
 through **PawnIO**, a signed driver that runs verified modules; the modules ship embedded in the
 DLL, so the only extra requirement is PawnIO itself on the system
-(`winget install --id=namazso.PawnIO -e`). `python -m vmaxpanel --diagnose` inspects the DLL you
+(`winget install --id=namazso.PawnIO -e`). `.\vmaxpanel.exe --diagnose` inspects the DLL you
 supplied and says which of the two it uses.
 
 Verified on 0.9.6: no `WinRing0` string in the assembly, no `R0*` service with the panel
@@ -89,7 +89,7 @@ profile, or the sidecar.
 ### 3. Profiles and bundles are untrusted input
 
 A `.vmaxpanel` bundle is a zip that somebody else built. Import already guards against the two
-classic attacks, and both are covered by tests in `tests/test_bundle.py`:
+classic attacks, and both are covered by tests in `rust/tests/bundle.rs`:
 
 - **Path traversal (zip-slip)**: members resolving outside the destination are refused,
   including absolute paths.

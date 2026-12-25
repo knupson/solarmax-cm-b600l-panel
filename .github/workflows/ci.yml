@@ -1,8 +1,8 @@
 # Runs the test suite on a clean Windows machine.
 #
 # windows-latest and not ubuntu: this project is Windows end to end -- WMI, PDH,
-# ctypes/Win32 for the tray, Tkinter for the editor, and fonts requested from the
-# system by family. On Linux it would not even start, and it is not meant to.
+# Win32 for the tray, egui for the editor, and fonts requested from the system by
+# family. The Rust application targets Windows with the stable MSVC toolchain.
 #
 # The runner has no panel, no LibreHardwareMonitor DLLs and no Gigabyte board with
 # GSA1. That is the point: it is exactly the machine of somebody who just cloned
@@ -18,15 +18,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  pytest:
+  rust:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The declared floor and the newest. Testing only the newest let syntax
-        # that does not exist on 3.11 through, and 3.11 is what README,
-        # docs/install.md and install.ps1 all promise works.
-        python-version: ['3.11', '3.13']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,23 +32,15 @@ jobs:
       - name: daemon/ is unchanged
         run: git diff --exit-code daemon-base -- daemon/
 
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
+          workspaces: rust
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
-
-      # ffmpeg is OPTIONAL for the project, but two tests assert on the text ffmpeg
-      # writes to stderr and have nothing to look at without the binary, so they
-      # skip themselves. It is installed here so they actually run in CI.
-      # continue-on-error on purpose: if choco fails, those tests skip and the run
-      # is still valid. Failing the build over a dependency the project itself
-      # declares optional would misrepresent what is needed to use it.
+      # ffmpeg is OPTIONAL. Keep it available for integration checks that opt in
+      # to the external decoder. A package-manager failure must not turn an
+      # optional runtime dependency into a build requirement.
       - name: Install ffmpeg (optional)
         continue-on-error: true
         run: choco install ffmpeg -y --no-progress
@@ -68,26 +53,16 @@ jobs:
       - name: Run the suite
         shell: pwsh
         run: |
-          $salida = python -m pytest -q --tb=short 2>&1 | Out-String
+          $salida = cargo test --manifest-path rust/Cargo.toml 2>&1 | Out-String
+          $codigo = $LASTEXITCODE
           Write-Host $salida
-          if ($LASTEXITCODE -ne 0) {
+          if ($codigo -ne 0) {
             $fallos = ($salida -split "`n" |
-                       Select-String -Pattern '^(FAILED|ERROR)|^E ' |
+                       Select-String -Pattern '^test .* FAILED|panicked at' |
                        Select-Object -First 15 |
-                       ForEach-Object { $_.ToString().Trim() }) -join ' %0A '
-            if (-not $fallos) { $fallos = 'pytest failed with no FAILED line; see the log' }
-            Write-Host "::error title=pytest ($env:PYTHON_VERSION)::$fallos"
-            exit 1
+                       ForEach-Object { $_.ToString().Trim() }) -join "`n"
+            if (-not $fallos) { $fallos = 'cargo test failed; see the log for build errors' }
+            $fallos = $fallos.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=cargo test::$fallos"
+            exit $codigo
           }
-        env:
-          PYTHON_VERSION: ${{ matrix.python-version }}
-
-      # conftest.py kills any test running longer than 60 s and writes every
-      # thread's stack here. Without this, a hang in CI is a silent timeout.
-      - name: Upload the stack trace if something hung
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-hang
-          path: pytest-hang.txt
-          if-no-files-found: ignore

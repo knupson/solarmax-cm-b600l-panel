@@ -140,7 +140,7 @@ fn fps(v: &Value) -> String {
 
 pub fn describe(state: &Value, now: f64, alive: bool) -> (String, i32) {
     if !truthy(state) {
-        return ("the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.".into(), 1);
+        return ("the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.".into(), 1);
     }
     let timestamp = state["ts"]
         .as_f64()

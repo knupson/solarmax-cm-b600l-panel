@@ -30,19 +30,17 @@ jobs:
         with:
           fetch-depth: 0        # gh needs the history to generate notes
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-          cache: pip
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
 
       - name: Run the test suite
-        run: python -m pytest -q
+        run: cargo test --manifest-path rust/Cargo.toml
+
+      - name: Build the release binaries
+        run: cargo build --release --manifest-path rust/Cargo.toml
 
       # Only for a tag. On a manual workflow_dispatch GITHUB_REF_NAME is the
       # BRANCH, so without this the step would publish a release literally called
@@ -58,8 +56,8 @@ jobs:
           $notas = "docs/releases/$tag.md"
           if (Test-Path $notas) {
             Write-Host "Release notes from $notas"
-            gh release create $tag --title $tag --notes-file $notas
+            gh release create $tag rust/target/release/vmaxpanel.exe rust/target/release/vmaxpanelw.exe --title $tag --notes-file $notas
           } else {
             Write-Host "$notas not found; generating notes from the commit log"
-            gh release create $tag --title $tag --generate-notes
+            gh release create $tag rust/target/release/vmaxpanel.exe rust/target/release/vmaxpanelw.exe --title $tag --generate-notes
           }

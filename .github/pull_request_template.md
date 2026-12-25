@@ -11,16 +11,16 @@ you keep ownership of your own work.
 
 ## How it was verified
 
-- [ ] `python -m pytest` passes in full
+- [ ] `cargo test --manifest-path rust/Cargo.toml` passes in full
 - [ ] The test for this change **fails without the fix** (if it is a fix)
-- [ ] I looked at the result, not just the tests: `python -m vmaxpanel --save preview.png`
+- [ ] I looked at the result, not just the tests: `.\vmaxpanel.exe --save preview.png`
 
 <!-- If it is visual, paste the before and after. Four bugs survived 590 green tests
      in this repo until someone looked at a PNG. -->
 
 ## Checks
 
-- [ ] No new Python dependencies
+- [ ] No unnecessary new Rust dependencies
 - [ ] `daemon/` untouched
 - [ ] No third-party fonts or DLLs committed
 - [ ] Anything that opens a process or a file closes it in `close()`

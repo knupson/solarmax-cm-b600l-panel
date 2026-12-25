@@ -72,3 +72,5 @@ CLAUDE.md
 # Definiciones de subagentes y permisos de Claude Code: herramienta local, sin
 # uso para alguien que clona el repo.
 .claude/
+/vmaxpanel.exe
+/vmaxpanelw.exe

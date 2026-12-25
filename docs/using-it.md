@@ -32,6 +32,8 @@ seconds, but only one of them can hold it.
 
 ## The editor
 
+The layout editor uses egui and runs as `vmaxpanelw.exe --editor`.
+
 Four tabs — **Widgets**, **Background**, **Fonts**, **Panel** — with the preview on the right
 and **Save**, **Discard changes**, **Export…** and **Import…** along the bottom. The message
 line under the buttons reports what happened and lists any layout errors.
@@ -104,7 +106,7 @@ the next logon.
 To bring the whole thing down, including the task and the sensor sidecar:
 
 ```powershell
-python -m vmaxpanel --stop
+.\vmaxpanel.exe --stop
 ```
 
 If you supplied the optional LibreHardwareMonitor DLL, this also **unloads the kernel driver it
@@ -115,7 +117,7 @@ do the same. See [Security](../SECURITY.md) for why that matters and how to chec
 To stop it starting at logon for good:
 
 ```powershell
-python -m vmaxpanel --uninstall
+.\vmaxpanel.exe --uninstall
 ```
 
 Both are in the [command-line reference](command-line.md), along with `--status`, which answers

@@ -3,112 +3,112 @@
     null,
     999.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     999.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1003.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1003.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1030.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1030.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1090.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     null,
     1090.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     999.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     999.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1003.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1003.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1030.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1030.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1090.0,
     false,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [
     {},
     1090.0,
     true,
-    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'vmaxpanelw.exe --bandeja'.",
     1
   ],
   [

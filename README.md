@@ -50,7 +50,7 @@ edited in a graphical editor with a working preview.
 | Confirmed device | Solarmax CM-B600L, 320x1480 |
 | Sensors | Gigabyte board with the GSA1 ACPI-WMI interface for CPU/VRM temperature and VCore; everything else is vendor-neutral |
 | OS | Windows 10 or 11 |
-| Python | 3.11 or newer, plus `Pillow`, `pyserial` and `psutil` |
+| Build | Rust toolchain (stable, MSVC); `cargo build --release --manifest-path rust/Cargo.toml`, then copy both executables to the repo root |
 | Optional | `LibreHardwareMonitorLib.dll` + `HidSharp.dll` for GPU, per-core and disk sensors; `ffmpeg` for video backgrounds |
 
 ## Documentation
@@ -61,20 +61,24 @@ edited in a graphical editor with a working preview.
 | [Using it](docs/using-it.md) | The tray menu, the editor, sharing profiles |
 | [Profiles](docs/profiles.md) | The layout format: widgets, backgrounds, fonts, metrics |
 | [Hardware](docs/hardware.md) | The panel protocol and where each reading comes from |
-| [Command line](docs/command-line.md) | Every `python -m vmaxpanel` flag, for development and troubleshooting |
+| [Command line](docs/command-line.md) | Every `.\vmaxpanel.exe` flag, for development and troubleshooting |
 | [Contributing](CONTRIBUTING.md) | How the project is put together and what a change is expected to look like |
 | [Security](SECURITY.md) | Reporting a vulnerability, and the hardware rules that apply to patches |
 
 ## What is in the repo
 
 ```
-vmaxpanel/    the engine and the apps: app.py, tray.py, editor.py, engine.py, cli.py,
-              layout/, render/, providers/, transport/, profiles/, assets/
+rust/         Rust application: console CLI, Win32 tray, egui editor and tests
+vmaxpanel/    data only: profiles/, assets/, sensors.ps1 and optional local lib/
 daemon/       the previous version, kept as the rollback path
 docs/         these pages and the screenshots
 research/     development tools and the generators for the committed assets
-tests/        639 tests, no hardware required
 ```
+
+Build with `cargo build --release --manifest-path rust/Cargo.toml`, then copy
+`rust/target/release/vmaxpanel.exe` and `rust/target/release/vmaxpanelw.exe` to the repo root.
+The executables use the profiles, status, preferences and log next to them; keep
+`vmaxpanel/profiles/` beside them. Run tests with `cargo test --manifest-path rust/Cargo.toml`.
 
 The project is in English throughout: command line, tray menu, editor, messages and
 documentation. Every command-line flag also accepts its original Spanish name as an alias

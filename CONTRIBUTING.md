@@ -35,11 +35,13 @@ rest of the project.
 ```powershell
 git clone https://github.com/knupson/solarmax-cm-b600l-panel
 cd solarmax-cm-b600l-panel
-pip install -r requirements.txt
-pip install pytest
-python -m pytest                        # 639 tests, a few minutes
-python -m vmaxpanel --diagnose          # what is missing on this machine
-python -m vmaxpanel --save preview.png  # renders without touching the panel
+winget install Rustlang.Rustup          # stable MSVC toolchain; reopen the console afterwards
+cargo build --release --manifest-path rust/Cargo.toml
+Copy-Item rust\target\release\vmaxpanel.exe .
+Copy-Item rust\target\release\vmaxpanelw.exe .
+cargo test --manifest-path rust/Cargo.toml
+.\vmaxpanel.exe --diagnose          # what is missing on this machine
+.\vmaxpanel.exe --save preview.png  # renders without touching the panel
 ```
 
 **You do not need the panel to develop.** `--save` draws to a PNG and the tests never touch
@@ -49,53 +51,63 @@ sensors, and the diagnostic tells you which.
 You do not need the LibreHardwareMonitor DLLs either: without them you lose the GPU, disk
 temperatures and fan RPM, and everything else works.
 
-Two tests need ffmpeg installed, because they check the text ffmpeg writes to stderr. Without
-it they skip themselves.
+Two external-decoder tests in `rust/tests/video.rs` are ignored by default. With optional
+ffmpeg installed (`winget install Gyan.FFmpeg`), run them explicitly with
+`cargo test --manifest-path rust/Cargo.toml --test video -- --ignored`.
+
+Keep both executables at the repo root, beside `vmaxpanel/profiles/`: profiles, status,
+preferences and logs are located relative to the executable, and `--install` refuses a tree
+without the profiles directory.
 
 ## The map
 
 ```
-vmaxpanel/
-  cli.py          arguments: --save / --once / --status / --install / --stop
-  app.py          wires the engine up with its dependencies
-  engine.py       the loop: read sensors -> render -> send to the panel
-  tray.py         tray app (pure ctypes/Win32)
-  editor.py       layout editor (pure Tkinter)
-  metrics.py      the metric catalogue: id, name, unit, range
+rust/src/
+  cli.rs          arguments: --save / --once / --status / --install / --stop
+  app.rs          wires the engine up with its dependencies
+  engine.rs       the loop: read sensors -> render -> send to the panel
+  tray.rs         tray app (Win32)
+  editor/         layout editor (egui)
+  metrics.rs      the metric catalogue: id, name, unit, range
   layout/
-    schema.py     validates the profile JSON and explains every error
-    model.py      the layout dataclasses
-    loader.py     loading and hot reload (by content hash)
+    schema.rs     validates the profile JSON and explains every error
+    model.rs      the layout structs
+    loader.rs     loading and hot reload (by content hash)
   render/
-    renderer.py   composes the frame, scales the layout to the real panel
-    widgets.py    text, label, bar, arc, graph, image, rect
-    background.py solid, gradient, image, sequence, procedural, video
-    video.py      ffmpeg as an external process
-    fonts.py      resolves families and fallback chains
+    renderer.rs   composes the frame, scales the layout to the real panel
+    widgets.rs    text, label, bar, arc, graph, image, rect
+    background.rs solid, gradient, image, sequence, procedural, video
+    video.rs      ffmpeg as an external process
+    fonts.rs      resolves families and fallback chains
   providers/
-    registry.py   resolves each metric to the highest-priority available provider
-    sidecar.py    talks to sensors.ps1
+    registry.rs   resolves each metric to the highest-priority available provider
+    sidecar.rs    talks to sensors.ps1
     ...
   transport/
-    panel_link.py the serial protocol, autodetection by VID/PID
+    panel_link.rs the serial protocol, autodetection by VID/PID
+rust/tests/       integration tests (unit tests also live beside the source)
+vmaxpanel/
+  profiles/       JSON layouts
+  assets/         profile assets
   sensors.ps1     PowerShell sidecar: GSA1, PDH, LibreHardwareMonitor, SMBIOS
+  lib/            optional local DLLs, not committed
 ```
 
 ## Adding things
 
-**A new widget.** A dataclass in `layout/model.py`, its entry in `WIDGET_TYPES` in
-`layout/schema.py`, and a `_draw_*` function in `render/widgets.py`. Tests go in
-`tests/test_widgets.py`: draw onto a canvas and assert on specific pixels, not on "it did not
+**A new widget.** A widget type in `rust/src/layout/model.rs`, its entry in `WIDGET_TYPES` in
+`rust/src/layout/schema.rs`, and a drawing function in `rust/src/render/widgets.rs`. Tests go in
+`rust/tests/widgets.rs`: draw onto a canvas and assert on specific pixels, not on "it did not
 crash".
 
-**A new metric.** An entry in `metrics.py` (id, name, unit, minimum, maximum) and some provider
-that serves it. If it comes from PowerShell, it goes in `sensors.ps1` and in
-`providers/sidecar_providers.py`. The preference order between providers is `PROVIDER_PRIORITY`
-in `providers/registry.py`.
+**A new metric.** An entry in `rust/src/metrics.rs` (id, name, unit, minimum, maximum) and some provider
+that serves it. If it comes from PowerShell, it goes in `vmaxpanel/sensors.ps1` and in
+`rust/src/providers/sidecar_providers.rs`. The preference order between providers is `PROVIDER_PRIORITY`
+in `rust/src/providers/registry.rs`.
 
-**A new background.** `BACKGROUND_TYPES` in `layout/schema.py` and a branch in
-`render/background.py`. If it is animated, add it to `ANIMADOS`. If it opens a process or a
-file, it must close it in `close()`: every animated background that does not close leaves an
+**A new background.** `BACKGROUND_TYPES` in `rust/src/layout/schema.rs` and a branch in
+`rust/src/render/background.rs`. If it is animated, update `BackgroundSource::animated()`.
+If it opens a process or a file, it must close it in `close()`: every animated background that does not close leaves an
 orphan process behind on every profile save.
 
 ## What is expected of a change
@@ -105,8 +117,8 @@ orphan process behind on every profile save.
   before the fix.
 - **Look at the result, not just the test.** Four visible defects survived 590 green tests
   until someone rendered a PNG and looked at it. `--save` is cheap.
-- **No new dependencies.** There are three (`Pillow`, `pyserial`, `psutil`) and the idea is that
-  there stay three. The tray is ctypes and the editor is Tkinter for exactly that reason.
+- **Avoid new dependencies.** Reuse the crates already in `rust/Cargo.toml`. The tray uses
+  Win32 and the editor uses egui.
 - **Comments that say why, not what.** The repo is full of comments explaining the trap that
   motivated each line. That is deliberate: they are the reason a given bug does not come back.
 
@@ -122,7 +134,7 @@ orphan process behind on every profile save.
   CI runs it on every push and pull request. If you think you need to change something in
   there, you do not.
 - **`daemon/stop.ps1` does not work for the new engine** and is not fixed, for the reason
-  above. To bring the panel down: `python -m vmaxpanel --stop`.
+  above. To bring the panel down: `.\vmaxpanel.exe --stop`.
 - **WinRing0.** It is on the Windows vulnerable-driver blocklist -- arbitrary kernel
   read/write for any local process, signed with a certificate that expired in 2008 -- and no
   change may add a dependency on it. Note this is not hypothetical: `IsCpuEnabled` on
@@ -138,9 +150,9 @@ orphan process behind on every profile save.
 
 ## Reporting a bug
 
-Open an issue with the output of `python -m vmaxpanel --diagnose` and, if it concerns what
-gets drawn, the PNG from `python -m vmaxpanel --save bug.png`. Those two are almost always
+Open an issue with the output of `.\vmaxpanel.exe --diagnose` and, if it concerns what
+gets drawn, the PNG from `.\vmaxpanel.exe --save bug.png`. Those two are almost always
 enough.
 
-If something hangs, `tests/conftest.py` kills any test running longer than 60 s and writes every
-thread's stack to `pytest-hang.txt`. That file is what tells you what hung.
+If a test run goes into the background, confirm that it has actually exited, including child
+processes. A timeout of the command wrapper does not prove that the test process stopped.

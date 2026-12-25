@@ -20,7 +20,7 @@ body:
     id: diagnostic
     attributes:
       label: Output of --diagnostico
-      description: "`python -m vmaxpanel --diagnostico`. It says what is missing and what is optional."
+      description: '`.\vmaxpanel.exe --diagnostico`. It says what is missing and what is optional.'
       render: text
     validations:
       required: true
@@ -36,7 +36,7 @@ body:
     attributes:
       label: Screenshot
       description: |
-        If it concerns what gets drawn: run `python -m vmaxpanel --save bug.png`
+        If it concerns what gets drawn: run `.\vmaxpanel.exe --save bug.png`
         and drop the PNG here. It does not touch the panel.
 
   - type: input

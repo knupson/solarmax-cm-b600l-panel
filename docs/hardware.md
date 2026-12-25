@@ -34,13 +34,13 @@ Everything is read-only. **The optional sensor DLL is the exception worth knowin
 LibreHardwareMonitor reads CPU package power and per-core figures through MSRs, and builds up
 to 0.9.3 load **WinRing0** to get there -- a driver on the Windows vulnerable-driver blocklist.
 Use **0.9.5 or newer**, where that is replaced by PawnIO — signed, running verified modules
-that ship inside the DLL. `python -m vmaxpanel --diagnose` says which one you have and whether
+that ship inside the DLL. `.\vmaxpanel.exe --diagnose` says which one you have and whether
 such a driver is loaded right now. Everything else here needs no kernel driver. Elevation is required for the GSA1 readings
 and for NVMe SMART, which is why the autostart task runs elevated.
 
 | Reading | Source |
 |---|---|
-| CPU load | PDH `% Processor Time`, via psutil |
+| CPU load | Time-based CPU usage, via sysinfo |
 | CPU clock | PDH `% Processor Performance` × the CPU's base clock |
 | CPU model | `Win32_Processor` |
 | CPU temperature | Gigabyte GSA1 ACPI-WMI, `ZFCGetCurrentTemp(id=2)` |
@@ -53,7 +53,7 @@ and for NVMe SMART, which is why the autostart task runs elevated.
 | GPU load, temperature, hot spot, power, clock, fan | LibreHardwareMonitor |
 | VRAM used | `GPU Memory Used`/`Total` where the card serves them, otherwise `D3D Dedicated Memory Used` over the adapter's `HardwareInformation.qwMemorySize` |
 | SSD temperatures | LibreHardwareMonitor, NVMe SMART |
-| RAM usage, network, volumes | psutil and CIM |
+| RAM usage, network, volumes | sysinfo and CIM |
 | RAM speed | `Win32_PhysicalMemory.ConfiguredClockSpeed`, falling back to `Speed` |
 | Uptime, process count | CIM |
 
@@ -72,7 +72,7 @@ whatever the machine it is running on reports.
 
 The name comes from LibreHardwareMonitor, which has a board-specific mapping for the 332 boards it
 knows (`SuperIOHardware.GetBoardSpecificConfiguration`). On a board it does not know, every input
-arrives as `Temperature #N`, and `_NOMBRES_POR_PLACA` in `providers/sidecar_providers.py` fills it
+arrives as `Temperature #N`, and `NOMBRES_POR_PLACA` in `rust/src/providers/sidecar_providers.rs` fills it
 in — keyed by the SMBIOS board model, and only over that generic name, so a name the library
 supplied always wins.
 

@@ -4,18 +4,18 @@
     Installs the Solarmax CM-B600L panel driver and leaves its icon in the tray.
 
 .DESCRIPTION
-    Checks Python, installs the Python dependencies, runs the diagnostic, renders a
+    Checks the Rust toolchain, builds and copies both binaries, runs the diagnostic, renders a
     test frame, registers the logon task and starts the tray.
 
 .PARAMETER Check
-    Runs the checks and stops. Registers nothing, installs nothing, starts nothing.
+    Builds the binaries, runs the checks and stops. Registers no task and starts no tray.
 
 .PARAMETER ProfilePath
     The layout to install. Defaults to Apex. (Named ProfilePath and not Profile
     because $Profile is an automatic PowerShell variable.)
 
 .PARAMETER NoAutostart
-    Installs the dependencies but does not register the logon task.
+    Builds the binaries but does not register the logon task.
 
 .PARAMETER Yes
     Answers yes to the confirmation. For unattended runs.
@@ -61,72 +61,41 @@ if (-not ($IsWindows -or $env:OS -eq "Windows_NT")) {
     Fatal "This panel is driven through Windows WMI and a Windows serial port. Windows only."
 }
 
-# --- Python ------------------------------------------------------------------
+# --- Rust --------------------------------------------------------------------
 
-Paso "Looking for Python"
+Paso "Looking for the Rust toolchain (stable MSVC)"
 
-# The interpreter is invoked by its FULL PATH, never by the name on PATH: a
-# function named after the executable shadows it, and `& "py"` would call the
-# wrapper below instead of Python, recursing until the stack gives out.
-$pythonExe = $null
-$pythonArgs = @()
-
-foreach ($candidato in @(
-    @{ nombre = "py";     args = @("-3") },
-    @{ nombre = "python"; args = @() }
-)) {
-    $cmd = Get-Command $candidato.nombre -CommandType Application -ErrorAction SilentlyContinue |
-           Select-Object -First 1
-    if (-not $cmd) { continue }
-    try {
-        $v = & $cmd.Source @($candidato.args + @(
-            "-c", "import sys; print('%d.%d' % sys.version_info[:2])")) 2>$null
-    } catch { continue }
-    if ($LASTEXITCODE -ne 0 -or -not $v) { continue }
-    # Matched before casting: a `python` on PATH that prints something else and
-    # exits 0 -- a shim, a wrapper -- used to kill the script at step 1 with a raw
-    # .NET "Cannot convert value ... to type System.Int32".
-    if ("$v".Trim() -notmatch '^(\d+)\.(\d+)') { continue }
-    if ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 11) {
-        $pythonExe = $cmd.Source
-        $pythonArgs = $candidato.args
-        Ok "Python $("$v".Trim()) ($($cmd.Source))"
-        break
-    }
-    Aviso "Python $("$v".Trim()) found at $($cmd.Source): too old, 3.11 or newer is needed"
+$cargo = Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue |
+         Select-Object -First 1
+if (-not $cargo) {
+    $cargoPath = Join-Path $HOME ".cargo\bin\cargo.exe"
+    if (Test-Path $cargoPath) { $cargo = Get-Command $cargoPath -CommandType Application }
 }
-
-if (-not $pythonExe) {
+if (-not $cargo) {
     Write-Host ""
-    Write-Host "  Python 3.11 or newer is not installed." -ForegroundColor Red
-    Write-Host ""
-    Write-Host "  Install it and run this script again:"
-    Write-Host "      winget install Python.Python.3.13" -ForegroundColor White
-    Write-Host ""
-    Write-Host "  or download it from https://www.python.org/downloads/"
-    Write-Host "  Tick 'Add python.exe to PATH' in the installer."
+    Write-Host "  Cargo is not installed." -ForegroundColor Red
+    Write-Host "  Install the stable MSVC Rust toolchain, then reopen this console:"
+    Write-Host "      winget install Rustlang.Rustup" -ForegroundColor White
     Write-Host ""
     exit 1
 }
+Ok "Cargo ($($cargo.Source))"
 
-function Invoke-Py {
-    & $pythonExe @($pythonArgs + $args)
+# --- build -------------------------------------------------------------------
+
+Paso "Building the release binaries"
+
+if (-not (Test-Path "rust\Cargo.toml")) {
+    Fatal "rust\Cargo.toml is not here. Run this script from the folder it came in."
 }
 
-# --- dependencies ------------------------------------------------------------
-
-Paso "Installing the Python dependencies"
-
-if (-not (Test-Path "requirements.txt")) {
-    Fatal "requirements.txt is not here. Run this script from the folder it came in."
-}
-
-Invoke-Py -m pip install --quiet --upgrade pip
-Invoke-Py -m pip install -r requirements.txt
+& $cargo.Source build --release --manifest-path rust/Cargo.toml
 if ($LASTEXITCODE -ne 0) {
-    Fatal "pip could not install the dependencies. If the errors above mention a timeout or a name that could not be resolved, check the internet connection."
+    Fatal "Cargo could not build the application. Check the errors above and the stable MSVC toolchain."
 }
-Ok "psutil, pyserial and pillow are in place"
+Copy-Item -LiteralPath "rust\target\release\vmaxpanel.exe" -Destination ".\vmaxpanel.exe" -Force
+Copy-Item -LiteralPath "rust\target\release\vmaxpanelw.exe" -Destination ".\vmaxpanelw.exe" -Force
+Ok "vmaxpanel.exe and vmaxpanelw.exe are next to vmaxpanel\profiles"
 
 # --- diagnostic --------------------------------------------------------------
 
@@ -138,7 +107,7 @@ if (-not (Test-Path $ProfilePath)) {
 
 # The layout being installed, not the default one: without --profile the
 # diagnostic reports on a different file from the one about to be registered.
-Invoke-Py -m vmaxpanel --profile $ProfilePath --diagnose
+.\vmaxpanel.exe --profile $ProfilePath --diagnose
 $diagnostico = $LASTEXITCODE
 
 Write-Host ""
@@ -155,14 +124,14 @@ if ($diagnostico -ne 0) {
 Paso "Rendering a test frame"
 
 $png = Join-Path $env:TEMP "vmaxpanel-install-preview.png"
-Invoke-Py -m vmaxpanel --profile $ProfilePath --save $png
+.\vmaxpanel.exe --profile $ProfilePath --save $png
 if ($LASTEXITCODE -ne 0) { Fatal "The layout could not be rendered (see the output above)." }
 Ok "Written to $png"
 Ok "Open it to see exactly what the panel will show."
 
 if ($Check) {
     Write-Host ""
-    Write-Host "  Checks done. Nothing was installed (-Check)." -ForegroundColor White
+    Write-Host "  Build and checks done. No task was registered and no tray was started (-Check)." -ForegroundColor White
     Write-Host ""
     exit 0
 }
@@ -171,7 +140,7 @@ if ($Check) {
 
 if ($NoAutostart) {
     Write-Host ""
-    Write-Host "  Dependencies installed. The logon task was not registered (-NoAutostart)." -ForegroundColor White
+    Write-Host "  Binaries built. The logon task was not registered (-NoAutostart)." -ForegroundColor White
     Write-Host ""
     exit 0
 }
@@ -209,7 +178,7 @@ if (-not $Yes) {
     }
 }
 
-Invoke-Py -m vmaxpanel --profile $ProfilePath --install
+.\vmaxpanel.exe --profile $ProfilePath --install
 if ($LASTEXITCODE -ne 0) { Fatal "The task could not be registered (see the output above)." }
 Ok "Task PanelVitals registered"
 
@@ -220,7 +189,7 @@ Paso "Starting it"
 Start-ScheduledTask -TaskName "PanelVitals"
 Start-Sleep -Seconds 4
 
-Invoke-Py -m vmaxpanel --status
+.\vmaxpanel.exe --status
 $estado = $LASTEXITCODE
 
 Write-Host ""

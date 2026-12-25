@@ -4,20 +4,23 @@ Everything the tray app does can also be driven from a console. This page is the
 reference, for development and for troubleshooting. Day-to-day use needs none of it — see
 [Using it](using-it.md).
 
-Run these from the repository root.
+Build with `cargo build --release --manifest-path rust/Cargo.toml`, then copy both
+`rust/target/release/vmaxpanel.exe` and `rust/target/release/vmaxpanelw.exe` to the repository
+root. Run the commands below from there. Keep `vmaxpanel/profiles/` beside the executables;
+profiles, status, preferences and logs are located relative to the executable.
 
 ## Entry points
 
 | Command | What it runs |
 |---|---|
-| `python -m vmaxpanel.tray` | The tray app: icon, menu, and it supervises the engine |
-| `python -m vmaxpanel` | The engine alone, in the foreground |
-| `python -m vmaxpanel.editor` | The layout editor |
+| `.\vmaxpanelw.exe --bandeja` | The tray app: icon, menu, and it supervises the engine |
+| `.\vmaxpanel.exe` | The engine alone, in the foreground |
+| `.\vmaxpanelw.exe --editor` | The egui layout editor |
 
-`vmaxpanel.tray` accepts `--profile`, `--port` and `--log`. `vmaxpanel.editor` accepts
-`--profile`. `python -m vmaxpanel` accepts everything below.
+Both executables accept the flags below. Use `--bandeja` (alias `--tray`) for the tray
+and `--editor` for the layout editor.
 
-Under `pythonw.exe` there is no console, so `--log` is the only place output goes.
+Under `vmaxpanelw.exe` there is no console, so `--log` is the only place output goes.
 
 ## Flags
 
@@ -25,6 +28,9 @@ Every flag also accepts its original Spanish name; the two spellings are the sam
 
 | Flag | Alias | What it does |
 |---|---|---|
+| `--help` | `-h` | Shows the real command-line options |
+| `--tray` | `--bandeja` | Starts the tray app |
+| `--editor` | | Opens the egui layout editor |
 | `--profile <file>` | | The layout to use. Defaults to `vmaxpanel/profiles/vitals.json` |
 | `--port <COMn>` | | The panel's port. Autodetected by VID/PID when absent |
 | `--save <file.png>` | | Renders one frame to a PNG and exits, without touching the panel |
@@ -43,19 +49,19 @@ Every flag also accepts its original Spanish name; the two spellings are the sam
 ## Rendering without the panel
 
 ```powershell
-python -m vmaxpanel --save preview.png
-python -m vmaxpanel --profile vmaxpanel\profiles\embers.json --save preview.png
-python -m vmaxpanel --save preview.png --no-sensors
+.\vmaxpanel.exe --save preview.png
+.\vmaxpanel.exe --profile vmaxpanel\profiles\embers.json --save preview.png
+.\vmaxpanel.exe --save preview.png --no-sensors
 ```
 
 The PNG is exactly what the panel receives. `--no-sensors` skips the sidecar and renders from
-psutil and CIM alone: the clock, CPU load, RAM, network and volumes are still real, and the
+sysinfo and CIM alone: the clock, CPU load, RAM, network and volumes are still real, and the
 readings that come from GSA1 or LibreHardwareMonitor draw dashes.
 
 ## Is it drawing?
 
 ```powershell
-python -m vmaxpanel --status
+.\vmaxpanel.exe --status
 ```
 
 ```
@@ -73,10 +79,10 @@ alive and no longer publishing. If the process that wrote the file is gone, that
 ## Installing and removing
 
 ```powershell
-python -m vmaxpanel --diagnose
-python -m vmaxpanel --profile vmaxpanel\profiles\apex.json --install
-python -m vmaxpanel --uninstall
-python -m vmaxpanel --stop
+.\vmaxpanel.exe --diagnose
+.\vmaxpanel.exe --profile vmaxpanel\profiles\apex.json --install
+.\vmaxpanel.exe --uninstall
+.\vmaxpanel.exe --stop
 ```
 
 `--diagnose` exits 0 when nothing blocks and 2 when something does. `--install` needs an
@@ -92,9 +98,9 @@ or kill is reported, with the suggestion to try again from an administrator cons
 ## Sharing a profile
 
 ```powershell
-python -m vmaxpanel --profile vmaxpanel\profiles\apex.json --export my-profile.vmaxpanel
-python -m vmaxpanel --import my-profile.vmaxpanel
-python -m vmaxpanel --import other.vmaxpanel --if-exists rename
+.\vmaxpanel.exe --profile vmaxpanel\profiles\apex.json --export my-profile.vmaxpanel
+.\vmaxpanel.exe --import my-profile.vmaxpanel
+.\vmaxpanel.exe --import other.vmaxpanel --if-exists rename
 ```
 
 A `.vmaxpanel` file is a zip holding the profile, whatever assets its background references, and
@@ -111,11 +117,11 @@ a drive letter are rejected, and extraction is bounded by the declared size.
 
 | Symptom | Command |
 |---|---|
-| Nothing is on the panel | `python -m vmaxpanel --status` |
-| It will not start | `python -m vmaxpanel --diagnose` |
-| A sensor reads `--` | `python -m vmaxpanel --diagnose`, then check the sensor DLLs |
-| The layout looks wrong | `python -m vmaxpanel --save preview.png` |
-| Something is holding the port | `python -m vmaxpanel --stop`, then start it again |
+| Nothing is on the panel | `.\vmaxpanel.exe --status` |
+| It will not start | `.\vmaxpanel.exe --diagnose` |
+| A sensor reads `--` | `.\vmaxpanel.exe --diagnose`, then check the sensor DLLs |
+| The layout looks wrong | `.\vmaxpanel.exe --save preview.png` |
+| Something is holding the port | `.\vmaxpanel.exe --stop`, then start it again |
 | It failed at logon | Read the log the task writes, `vmaxpanel.log` |
 
 Testing the task without rebooting:
@@ -123,7 +129,7 @@ Testing the task without rebooting:
 ```powershell
 Stop-ScheduledTask PanelVitals
 Start-ScheduledTask PanelVitals
-python -m vmaxpanel --status
+.\vmaxpanel.exe --status
 ```
 
 Only one process at a time can hold the panel, so a manually started engine has to be closed
@@ -132,9 +138,9 @@ before starting the task.
 ## Tests
 
 ```powershell
-pip install pytest
-python -m pytest -q
+cargo test --manifest-path rust/Cargo.toml
 ```
 
-639 tests, no hardware required. A test that runs longer than 60 seconds is killed and the stack
-of every thread is written to `pytest-hang.txt` (`VMAXPANEL_TEST_TIMEOUT` changes the limit).
+The suite runs without panel hardware. External ffmpeg checks are ignored by default.
+If a test run goes into the background, confirm that it and its child processes have exited;
+a timeout of the command wrapper is not enough.
