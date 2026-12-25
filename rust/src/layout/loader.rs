@@ -43,19 +43,57 @@ pub fn load(path: impl AsRef<Path>) -> Result<Layout, LayoutError> {
 }
 
 pub fn format_rule_value(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e16 {
-        format!("{:.0}", value)
-    } else {
-        let mut s = format!("{:.10}", value);
-        if s.contains('.') {
-            while s.ends_with('0') {
-                s.pop();
+    let s = value.to_string();
+    let mut expanded = if s.contains('e') || s.contains('E') {
+        let neg = s.starts_with('-');
+        let abs_s = if neg { &s[1..] } else { &s[..] };
+        let parts: Vec<&str> = abs_s.split(['e', 'E']).collect();
+        let mantissa = parts[0];
+        let exp: i32 = parts.get(1).and_then(|e| e.parse().ok()).unwrap_or(0);
+        let (int_part, frac_part) = match mantissa.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (mantissa, ""),
+        };
+        let body = if exp > 0 {
+            let uexp = exp as usize;
+            if frac_part.len() <= uexp {
+                format!("{}{}{}", int_part, frac_part, "0".repeat(uexp - frac_part.len()))
+            } else {
+                format!("{}{}.{}", int_part, &frac_part[..uexp], &frac_part[uexp..])
             }
-            if s.ends_with('.') {
-                s.pop();
+        } else if exp < 0 {
+            let shift = (-exp) as usize;
+            if int_part.len() <= shift {
+                format!("0.{}{}{}", "0".repeat(shift - int_part.len()), int_part, frac_part)
+            } else {
+                format!("{}.{}{}", &int_part[..int_part.len() - shift], &int_part[int_part.len() - shift..], frac_part)
             }
+        } else if frac_part.is_empty() {
+            int_part.to_string()
+        } else {
+            format!("{int_part}.{frac_part}")
+        };
+        if neg {
+            format!("-{body}")
+        } else {
+            body
         }
+    } else {
         s
+    };
+
+    if expanded.contains('.') {
+        while expanded.ends_with('0') {
+            expanded.pop();
+        }
+        if expanded.ends_with('.') {
+            expanded.pop();
+        }
+    }
+    if expanded.is_empty() || expanded == "-0" {
+        "0".to_string()
+    } else {
+        expanded
     }
 }
 

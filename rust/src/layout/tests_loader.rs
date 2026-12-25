@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::json;
 
 use crate::layout::loader::{
-    load, loads, save, save_raw, to_dict, ProfileStore, Reload,
+    format_rule_value, load, loads, save, save_raw, to_dict, ProfileStore, Reload,
 };
 use crate::layout::model::Widget;
 use crate::layout::schema;
@@ -90,6 +90,14 @@ fn minimal() -> serde_json::Value {
 
 fn write_json(path: &Path, val: &serde_json::Value) {
     std::fs::write(path, serde_json::to_string_pretty(val).unwrap()).unwrap();
+}
+
+#[test]
+fn test_format_rule_value_preserva_precision_decimal_minima() {
+    assert_eq!(format_rule_value(0.00000000001), "0.00000000001");
+    assert_eq!(format_rule_value(1e16), "10000000000000000");
+    assert_eq!(format_rule_value(85.0), "85");
+    assert_eq!(format_rule_value(-85.5), "-85.5");
 }
 
 #[test]
