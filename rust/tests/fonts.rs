@@ -246,11 +246,27 @@ fn test_a_compound_regular_style_is_not_treated_as_bold() {
 
 #[test]
 fn test_a_font_file_that_cannot_be_opened_falls_back_without_raising() {
-    let r = FontResolver::default();
-    let mut bad_font = Font::new("Consolas", 20, false, vec![]);
-    bad_font.family = "FuenteQueFalla".to_string();
-    let f = r.resolve(&bad_font, 1.0);
-    assert!(f.size == 20.0);
+    // Python: el TTF se corrompe (o desaparece) después de indexar y resolve() cae a otra
+    // fuente que sí abre, sin reventar.
+    for (nombre, roto) in [("basura", Some(&b"no es una fuente"[..])), ("borrado", None)] {
+        let tmp_dir = std::env::temp_dir().join(format!("vmaxpanel_test_roto_{nombre}"));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let copia = tmp_dir.join("copia.ttf");
+        std::fs::copy(win_fonts_dir().join("consola.ttf"), &copia).unwrap();
+        let r = FontResolver::new(vec![tmp_dir.clone()]);
+        assert_eq!(r.index()["consolas"]["regular"].path, copia);
+        match roto {
+            Some(bytes) => std::fs::write(&copia, bytes).unwrap(),
+            None => std::fs::remove_file(&copia).unwrap(),
+        }
+
+        let f = r.resolve(&Font::new("Consolas", 20, false, vec![]), 1.0);
+        assert_ne!(f.cara.path, copia, "{nombre}");
+        assert!(f.cara.path.is_file(), "{nombre}");
+        assert_eq!(f.get_name().0, "Segoe UI", "{nombre}");
+        assert!(f.get_length("CPU") > 0.0, "{nombre}");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }
 
 // Pillow: ImageFont.truetype("tahomabd.ttf", 12).getname() == ('Tahoma', 'Bold')

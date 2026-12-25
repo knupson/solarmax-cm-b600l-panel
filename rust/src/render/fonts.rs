@@ -133,6 +133,16 @@ fn nombres(data: &[u8], index: u32) -> (Option<String>, String) {
     (primero(familias), primero(estilos).unwrap_or_default())
 }
 
+/// Si la cara se puede leer y trae las tablas sin las que no hay ni medidas ni glifos.
+fn abre(cara: &Cara) -> bool {
+    std::fs::read(&cara.path).is_ok_and(|data| {
+        swash::FontRef::from_index(&data, cara.index as usize).is_some()
+            && [b"head", b"hhea", b"hmtx", b"cmap"]
+                .iter()
+                .all(|tag| tabla(&data, cara.index, tag).is_some())
+    })
+}
+
 /// Archivo de fuente y la cara (face index) en su interior.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cara {
@@ -390,7 +400,11 @@ impl FontResolver {
             }
         }
 
-        let (cara, substituted) = self.pick_cara(font);
+        let (elegida, substituted) = self.pick_cara(font);
+        // Se abre de verdad: el archivo pudo romperse o desaparecer después de indexar.
+        let cara = elegida
+            .filter(abre)
+            .unwrap_or_else(|| self.ultimo_recurso());
         let resolved = Resolved {
             cara,
             size,
@@ -401,9 +415,9 @@ impl FontResolver {
         resolved
     }
 
-    fn pick_cara(&self, font: &Font) -> (Cara, Option<String>) {
+    fn pick_cara(&self, font: &Font) -> (Option<Cara>, Option<String>) {
         if let Some(c) = self.cara_de(&font.family, font.bold) {
-            return (c, None);
+            return (Some(c), None);
         }
         self.missing.lock().unwrap().push(font.family.clone());
         for alt in &font.fallbacks {
@@ -412,16 +426,22 @@ impl FontResolver {
                     .lock()
                     .unwrap()
                     .insert(font.family.clone(), alt.clone());
-                return (c, Some(alt.clone()));
+                return (Some(c), Some(alt.clone()));
             }
         }
-        if let Some(c) = self.first_bundled() {
-            return (c, None);
-        }
-        if let Some(c) = self.any_system_mono() {
-            return (c, None);
-        }
-        (Cara::new(PathBuf::from("default.ttf"), 0), None)
+        (self.first_bundled().or_else(|| self.any_system_mono()), None)
+    }
+
+    /// Lo que se usa cuando la cara elegida no abre. Pillow tiene una fuente embebida
+    /// (Aileron); acá va la primera de Windows que abra.
+    fn ultimo_recurso(&self) -> Cara {
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let fonts = PathBuf::from(windir).join("Fonts");
+        ["segoeui.ttf", "arial.ttf", "tahoma.ttf"]
+            .iter()
+            .map(|f| Cara::new(fonts.join(f), 0))
+            .find(abre)
+            .unwrap_or_else(|| Cara::new(fonts.join("segoeui.ttf"), 0))
     }
 
     fn cara_de(&self, family: &str, bold: bool) -> Option<Cara> {
