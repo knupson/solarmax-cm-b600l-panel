@@ -1,0 +1,402 @@
+//! Resolución de alias de fuentes a archivos reales por nombre de familia.
+//! Port de `vmaxpanel/render/fonts.py`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use crate::layout::model::Font;
+
+const MAX_CARAS: u32 = 16;
+const EXTS: &[&str] = &["ttf", "otf", "ttc"];
+const BOLD_HINTS: &[&str] = &["bold", "bd", "black", "heavy", "semibold"];
+
+/// Archivo de fuente y la cara (face index) en su interior.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Cara {
+    pub path: PathBuf,
+    pub index: u32,
+}
+
+impl Cara {
+    pub fn new(path: impl Into<PathBuf>, index: u32) -> Self {
+        Self {
+            path: path.into(),
+            index,
+        }
+    }
+
+    /// Obtiene el nombre de familia y estilo de la fuente leyendo su tabla de nombres.
+    pub fn get_name(&self) -> (String, String) {
+        if let Ok(data) = std::fs::read(&self.path) {
+            if let Some(font) = swash::FontRef::from_index(&data, self.index as usize) {
+                let mut family = String::new();
+                let mut style = String::new();
+                for s in font.localized_strings() {
+                    if (s.id() == swash::StringId::TypographicFamily
+                        || s.id() == swash::StringId::Family)
+                        && family.is_empty()
+                    {
+                        family = s.chars().collect();
+                    }
+                    if (s.id() == swash::StringId::TypographicSubFamily
+                        || s.id() == swash::StringId::SubFamily)
+                        && style.is_empty()
+                    {
+                        style = s.chars().collect();
+                    }
+                }
+                return (family, style);
+            }
+        }
+        (
+            self.path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string(),
+            String::new(),
+        )
+    }
+
+    /// Calcula el ancho de avance horizontal de una cadena para el tamaño indicado.
+    pub fn get_length(&self, text: &str, size: f32) -> f32 {
+        if let Ok(data) = std::fs::read(&self.path) {
+            if let Some(font) = swash::FontRef::from_index(&data, self.index as usize) {
+                let charmap = font.charmap();
+                let metrics = font.metrics(&[]);
+                let upem = metrics.units_per_em as f32;
+                if upem > 0.0 {
+                    let scale = size / upem;
+                    let glyph_metrics = font.glyph_metrics(&[]);
+                    let mut total = 0.0f32;
+                    for ch in text.chars() {
+                        let gid = charmap.map(ch);
+                        total += glyph_metrics.advance_width(gid) * scale;
+                    }
+                    return total;
+                }
+            }
+        }
+        0.0
+    }
+}
+
+/// Fuente resuelta: cara, tamaño efectivo y eventual familia sustituta usada.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    pub cara: Cara,
+    pub size: f32,
+    pub substituted: Option<String>,
+}
+
+impl Resolved {
+    pub fn get_name(&self) -> (String, String) {
+        self.cara.get_name()
+    }
+
+    pub fn get_length(&self, text: &str) -> f32 {
+        self.cara.get_length(text, self.size)
+    }
+}
+
+/// Determina si una variante es negrita. El estilo declarado por la fuente manda;
+/// el nombre de archivo es solo el fallback.
+pub fn is_bold(style: &str, stem: &str) -> bool {
+    let style_l = style.trim().to_lowercase();
+    if !style_l.is_empty() {
+        BOLD_HINTS.iter().any(|h| style_l.contains(h))
+    } else {
+        let stem_l = stem.to_lowercase();
+        BOLD_HINTS.iter().any(|h| stem_l.contains(h))
+    }
+}
+
+/// Resuelve fuentes buscando primero en directorios extra, luego en assets/fonts y finalmente
+/// en directorios del sistema (Windows).
+pub struct FontResolver {
+    dirs: Vec<PathBuf>,
+    bundled_dirs: Vec<PathBuf>,
+    index: Mutex<Option<HashMap<String, HashMap<String, Cara>>>>,
+    cache: Mutex<HashMap<(String, u32, bool), Resolved>>,
+    missing: Mutex<Vec<String>>,
+    substitutions: Mutex<HashMap<String, String>>,
+    unreadable_dirs: Mutex<HashSet<PathBuf>>,
+}
+
+impl Default for FontResolver {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl FontResolver {
+    pub fn new(extra_dirs: Vec<PathBuf>) -> Self {
+        let mut bundled_dirs = Vec::new();
+        for b in &[
+            PathBuf::from("vmaxpanel/assets/fonts"),
+            PathBuf::from("assets/fonts"),
+            PathBuf::from("../vmaxpanel/assets/fonts"),
+            PathBuf::from("../assets/fonts"),
+        ] {
+            if b.is_dir() {
+                bundled_dirs.push(b.clone());
+            }
+        }
+
+        let mut system_dirs = Vec::new();
+        if let Ok(windir) = std::env::var("WINDIR") {
+            let p = PathBuf::from(windir).join("Fonts");
+            if p.is_dir() {
+                system_dirs.push(p);
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let p = PathBuf::from(local)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Fonts");
+            if p.is_dir() {
+                system_dirs.push(p);
+            }
+        }
+
+        // Precedencia: extra_dirs > bundled > system
+        let mut dirs = extra_dirs;
+        dirs.extend(bundled_dirs.clone());
+        dirs.extend(system_dirs);
+
+        Self {
+            dirs,
+            bundled_dirs,
+            index: Mutex::new(None),
+            cache: Mutex::new(HashMap::new()),
+            missing: Mutex::new(Vec::new()),
+            substitutions: Mutex::new(HashMap::new()),
+            unreadable_dirs: Mutex::new(HashSet::new()),
+        }
+    }
+
+    pub fn is_bold(style: &str, stem: &str) -> bool {
+        is_bold(style, stem)
+    }
+
+    pub fn unreadable_dirs(&self) -> HashSet<PathBuf> {
+        self.ensure_index();
+        self.unreadable_dirs.lock().unwrap().clone()
+    }
+
+    pub fn is_available(&self, family: &str) -> bool {
+        self.ensure_index();
+        let idx = self.index.lock().unwrap();
+        idx.as_ref()
+            .map_or(false, |m| m.contains_key(&family.to_lowercase()))
+    }
+
+    pub fn missing(&self) -> Vec<String> {
+        self.missing.lock().unwrap().clone()
+    }
+
+    pub fn substitutions(&self) -> HashMap<String, String> {
+        self.substitutions.lock().unwrap().clone()
+    }
+
+    pub fn index(&self) -> HashMap<String, HashMap<String, Cara>> {
+        self.ensure_index();
+        self.index.lock().unwrap().as_ref().unwrap().clone()
+    }
+
+    fn ensure_index(&self) {
+        let mut idx_guard = self.index.lock().unwrap();
+        if idx_guard.is_none() {
+            *idx_guard = Some(self.build_index());
+        }
+    }
+
+    fn build_index(&self) -> HashMap<String, HashMap<String, Cara>> {
+        let mut idx: HashMap<String, HashMap<String, Cara>> = HashMap::new();
+
+        for d in &self.dirs {
+            if !d.is_dir() {
+                continue;
+            }
+            let entries = match std::fs::read_dir(d) {
+                Ok(e) => e,
+                Err(_) => {
+                    self.unreadable_dirs.lock().unwrap().insert(d.clone());
+                    continue;
+                }
+            };
+
+            let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+
+            for path in paths {
+                if !path.is_file() {
+                    continue;
+                }
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if !EXTS.contains(&ext.as_str()) {
+                    continue;
+                }
+
+                for (cara, family, style) in Self::caras(&path) {
+                    let stem = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("");
+                    let slot = if Self::is_bold(&style, stem) {
+                        "bold"
+                    } else {
+                        "regular"
+                    };
+                    let fam_lower = family.to_lowercase();
+                    let entry = idx.entry(fam_lower).or_default();
+                    entry.entry(slot.to_string()).or_insert(cara);
+                }
+            }
+        }
+
+        idx
+    }
+
+    fn caras(path: &Path) -> Vec<(Cara, String, String)> {
+        let mut res = Vec::new();
+        let data = match std::fs::read(path) {
+            Ok(d) => d,
+            Err(_) => return res,
+        };
+
+        for i in 0..MAX_CARAS {
+            let font = match swash::FontRef::from_index(&data, i as usize) {
+                Some(f) => f,
+                None => break,
+            };
+            let mut family = String::new();
+            let mut style = String::new();
+            for s in font.localized_strings() {
+                if (s.id() == swash::StringId::TypographicFamily
+                    || s.id() == swash::StringId::Family)
+                    && family.is_empty()
+                {
+                    family = s.chars().collect();
+                }
+                if (s.id() == swash::StringId::TypographicSubFamily
+                    || s.id() == swash::StringId::SubFamily)
+                    && style.is_empty()
+                {
+                    style = s.chars().collect();
+                }
+            }
+            let family = if family.is_empty() {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string()
+            } else {
+                family
+            };
+            res.push((Cara::new(path.to_path_buf(), i), family, style));
+        }
+        res
+    }
+
+    pub fn resolve(&self, font: &Font, scale: f32) -> Resolved {
+        let size = (font.size as f32 * scale).round().max(1.0);
+        let key = (font.family.to_lowercase(), size as u32, font.bold);
+        {
+            let cache = self.cache.lock().unwrap();
+            if let Some(res) = cache.get(&key) {
+                return res.clone();
+            }
+        }
+
+        let (cara, substituted) = self.pick_cara(font);
+        let resolved = Resolved {
+            cara,
+            size,
+            substituted,
+        };
+
+        self.cache.lock().unwrap().insert(key, resolved.clone());
+        resolved
+    }
+
+    fn pick_cara(&self, font: &Font) -> (Cara, Option<String>) {
+        if let Some(c) = self.cara_de(&font.family, font.bold) {
+            return (c, None);
+        }
+        self.missing.lock().unwrap().push(font.family.clone());
+        for alt in &font.fallbacks {
+            if let Some(c) = self.cara_de(alt, font.bold) {
+                self.substitutions
+                    .lock()
+                    .unwrap()
+                    .insert(font.family.clone(), alt.clone());
+                return (c, Some(alt.clone()));
+            }
+        }
+        if let Some(c) = self.first_bundled() {
+            return (c, None);
+        }
+        if let Some(c) = self.any_system_mono() {
+            return (c, None);
+        }
+        (Cara::new(PathBuf::from("default.ttf"), 0), None)
+    }
+
+    fn cara_de(&self, family: &str, bold: bool) -> Option<Cara> {
+        self.ensure_index();
+        let idx = self.index.lock().unwrap();
+        let map = idx.as_ref()?;
+        let entry = map.get(&family.to_lowercase())?;
+        let slot = if bold { "bold" } else { "regular" };
+        if let Some(c) = entry.get(slot) {
+            return Some(c.clone());
+        }
+        entry.values().next().cloned()
+    }
+
+    fn first_bundled(&self) -> Option<Cara> {
+        for b in &self.bundled_dirs {
+            if b.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(b) {
+                    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+                    paths.sort();
+                    for p in paths {
+                        if p.is_file() {
+                            let ext = p
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("")
+                                .to_lowercase();
+                            if EXTS.contains(&ext.as_str()) {
+                                return Some(Cara::new(p, 0));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn any_system_mono(&self) -> Option<Cara> {
+        self.ensure_index();
+        let idx = self.index.lock().unwrap();
+        let map = idx.as_ref()?;
+        for fam in &["consolas", "cascadia mono", "courier new", "dejavu sans mono"] {
+            if let Some(entry) = map.get(*fam) {
+                return entry
+                    .get("regular")
+                    .or_else(|| entry.values().next())
+                    .cloned();
+            }
+        }
+        map.values().next().and_then(|e| e.values().next()).cloned()
+    }
+}

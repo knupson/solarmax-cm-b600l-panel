@@ -5,3 +5,4 @@ pub mod paths;
 pub mod metrics;
 pub mod status;
 pub mod logsetup;
+pub mod render;
