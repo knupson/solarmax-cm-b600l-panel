@@ -181,3 +181,17 @@ fn un_segundo_vmaxpanel_sale_con_aviso_sin_tocar_el_puerto() {
     assert!(e.err().contains("ya hay otro motor"));
     assert!(e.puertos().is_empty() && e.pedidos().is_empty());
 }
+
+#[test]
+fn el_ancla_es_la_carpeta_del_exe() {
+    // El árbol de un release: el exe al lado de la carpeta del paquete.
+    let d = TempDir::new();
+    let perfiles = d.path().join("vmaxpanel").join("profiles");
+    std::fs::create_dir_all(&perfiles).unwrap();
+    std::fs::write(perfiles.join("vitals.json"), "{}").unwrap();
+    let exe = d.path().join("vmaxpanel.exe");
+    std::fs::write(&exe, "").unwrap();
+    let ancla = Anchor::from_exe_path(&exe);
+    assert_eq!(ancla.root(), d.path());
+    assert!(ancla.default_profile().is_file());
+}

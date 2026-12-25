@@ -12,9 +12,12 @@ pub struct Anchor {
 impl Anchor {
     /// La carpeta del ejecutable en uso.
     pub fn from_exe() -> std::io::Result<Anchor> {
-        let exe = std::env::current_exe()?;
-        let root = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        Ok(Anchor { root })
+        Ok(Anchor::from_exe_path(&std::env::current_exe()?))
+    }
+
+    /// La carpeta de ese ejecutable.
+    pub fn from_exe_path(exe: &Path) -> Anchor {
+        Anchor::at(exe.parent().map(Path::to_path_buf).unwrap_or_default())
     }
 
     /// Una raíz explícita. Los tests la usan para no tocar nunca la del repo.
