@@ -85,25 +85,8 @@ fn test_profile_uses_no_vendor_artwork() {
     assert!(lay.background.src.is_none());
 }
 
-#[test]
-#[ignore = "Task 6: necesita el renderer"]
-fn test_frame_matches_the_golden_image() {
-    let frame = vitals_frame(&vitals_sample());
-    let golden = image::open(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frames-python/vitals.png"),
-    ).unwrap().to_rgb8();
-    assert_eq!((frame.width(), frame.height()), golden.dimensions());
-    let mut total = [0_u64; 3];
-    for (a, b) in frame.pixels().iter().zip(golden.pixels()) {
-        let a = a.demultiply();
-        let a = [a.red(), a.green(), a.blue()];
-        for c in 0..3 {
-            total[c] += a[c].abs_diff(b[c]) as u64;
-        }
-    }
-    // Se acepta paridad visual: swash y FreeType no producen los mismos píxeles.
-    assert!(total.iter().all(|n| *n as f64 / (320.0 * 1480.0) <= 15.0));
-}
+// test_frame_matches_the_golden_image vive en rust/tests/frames.rs
+// (generar_frames_de_paridad): la media por canal sola aprobaba un frame sin widgets.
 
 #[test]
 #[ignore = "Task 6: necesita el renderer"]
