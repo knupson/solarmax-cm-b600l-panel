@@ -100,6 +100,70 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_numeros_gigantes_no_provocan_panico() {
+    let mut raw = minimal_json();
+    let big_num: serde_json::Value = serde_json::from_str("10000000000000000000").unwrap();
+
+    // 1. version gigante
+    raw["version"] = big_num.clone();
+    let errs = schema::validate(&raw);
+    assert!(
+        errs.iter().any(|e| e.contains("10000000000000000000")),
+        "version gigante debe dar error de versión y no panic, errs: {errs:?}"
+    );
+
+    // 2. designed_for width / height
+    let mut raw2 = minimal_json();
+    raw2["designed_for"]["width"] = big_num.clone();
+    raw2["designed_for"]["height"] = big_num.clone();
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        !errs2.iter().any(|e| e.contains("designed_for")),
+        "designed_for positivo gigante no debe fallar: {errs2:?}"
+    );
+
+    // 3. panel brightness y jpeg_quality
+    let mut raw3 = minimal_json();
+    raw3["panel"]["brightness"] = big_num.clone();
+    raw3["panel"]["jpeg_quality"] = big_num.clone();
+    let errs3 = schema::validate(&raw3);
+    assert!(
+        errs3.iter().any(|e| e.contains("brightness")) && errs3.iter().any(|e| e.contains("jpeg_quality")),
+        "panel out of range gigante debe dar error sin panic: {errs3:?}"
+    );
+
+    // 4. font size
+    let mut raw4 = minimal_json();
+    raw4["fonts"]["mono-14"]["size"] = big_num.clone();
+    let errs4 = schema::validate(&raw4);
+    assert!(
+        !errs4.iter().any(|e| e.contains("size must be")),
+        "font size positivo gigante no debe fallar: {errs4:?}"
+    );
+
+    // 5. rect stroke_width y graph samples
+    let raw5 = with_widget(json!({
+        "id": "r", "type": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "fill": "#ffffff",
+        "stroke": "#000000", "stroke_width": big_num.clone()
+    }));
+    let errs5 = schema::validate(&raw5);
+    assert!(
+        !errs5.iter().any(|e| e.contains("stroke_width")),
+        "stroke_width gigante no debe fallar: {errs5:?}"
+    );
+
+    let raw6 = with_widget(json!({
+        "id": "g", "type": "graph", "metric": "cpu.load", "x": 0, "y": 0, "w": 10, "h": 10,
+        "samples": big_num.clone()
+    }));
+    let errs6 = schema::validate(&raw6);
+    assert!(
+        !errs6.iter().any(|e| e.contains("samples")),
+        "samples gigante no debe fallar: {errs6:?}"
+    );
+}
+
+#[test]
 fn test_tipos_invalidos_y_valores_por_defecto() {
     // 1. metric: 5
     let raw1 = with_widget(json!({

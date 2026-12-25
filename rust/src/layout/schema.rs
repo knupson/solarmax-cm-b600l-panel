@@ -401,11 +401,17 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
     if !is_int(v) {
         errs.push("version: missing or not an integer".to_string());
     } else {
-        let ver = v.unwrap().as_i64().unwrap();
-        if ver > SUPPORTED_VERSION as i64 {
-            errs.push(format!("version {ver} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel"));
-        } else if ver < 1 {
-            errs.push(format!("invalid version {ver}"));
+        match v.and_then(|x| x.as_i64()) {
+            Some(ver) => {
+                if ver > SUPPORTED_VERSION as i64 {
+                    errs.push(format!("version {ver} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel"));
+                } else if ver < 1 {
+                    errs.push(format!("invalid version {ver}"));
+                }
+            }
+            None => {
+                errs.push(format!("version {} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel", py_repr(v)));
+            }
         }
     }
 
@@ -421,9 +427,15 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
     if !is_int(w_val) || !is_int(h_val) {
         errs.push("designed_for: expected integer width and height".to_string());
     } else {
-        let w = w_val.unwrap().as_i64().unwrap();
-        let h = h_val.unwrap().as_i64().unwrap();
-        if w <= 0 || h <= 0 {
+        let w_pos = match w_val.and_then(|x| x.as_i64()) {
+            Some(w) => w > 0,
+            None => w_val.map_or(false, |x| x.as_u64().is_some()),
+        };
+        let h_pos = match h_val.and_then(|x| x.as_i64()) {
+            Some(h) => h > 0,
+            None => h_val.map_or(false, |x| x.as_u64().is_some()),
+        };
+        if !w_pos || !h_pos {
             errs.push("designed_for: width and height must be positive".to_string());
         }
     }
@@ -455,19 +467,22 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
             }
             let b = p_obj.get("brightness");
             if let Some(bv) = b {
-                if !is_int(Some(bv)) || !(0..=100).contains(&bv.as_i64().unwrap()) {
+                let in_range = bv.as_i64().map_or(false, |val| (0..=100).contains(&val));
+                if !is_int(Some(bv)) || !in_range {
                     errs.push(format!("panel.brightness: {} out of 0..100", py_repr(Some(bv))));
                 }
             }
             let f = p_obj.get("fps");
             if let Some(fv) = f {
-                if !is_num(Some(fv)) || fv.as_f64().unwrap() < 0.1 || fv.as_f64().unwrap() > MAX_FPS {
+                let in_range = fv.as_f64().map_or(false, |val| val >= 0.1 && val <= MAX_FPS);
+                if !is_num(Some(fv)) || !in_range {
                     errs.push(format!("panel.fps: {} out of 0.1..{MAX_FPS:.0} (the panel refreshes at {MAX_FPS:.0} Hz)", py_repr(Some(fv))));
                 }
             }
             let q = p_obj.get("jpeg_quality");
             if let Some(qv) = q {
-                if !is_int(Some(qv)) || !(30..=95).contains(&qv.as_i64().unwrap()) {
+                let in_range = qv.as_i64().map_or(false, |val| (30..=95).contains(&val));
+                if !is_int(Some(qv)) || !in_range {
                     errs.push(format!("panel.jpeg_quality: {} out of 30..95", py_repr(Some(qv))));
                 }
             }
@@ -496,7 +511,14 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                             errs.push(format!("fonts.{alias}: family is missing"));
                         }
                         let size_val = s_obj.get("size");
-                        if !is_int(size_val) || size_val.unwrap().as_i64().unwrap() <= 0 {
+                        let is_pos_int = match size_val {
+                            Some(v) => match v.as_i64() {
+                                Some(i) => i > 0,
+                                None => v.as_u64().map_or(false, |u| u > 0),
+                            },
+                            None => false,
+                        };
+                        if !is_pos_int {
                             errs.push(format!("fonts.{alias}: size must be a positive integer"));
                         }
                         for k in s_obj.keys() {
@@ -574,12 +596,14 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                     }
                 }
                 if let Some(spd) = bg_obj.get("speed") {
-                    if !is_num(Some(spd)) || spd.as_f64().unwrap() < 0.0 {
+                    let valid = spd.as_f64().map_or(false, |val| val >= 0.0);
+                    if !is_num(Some(spd)) || !valid {
                         errs.push(format!("background.speed: {} is invalid, expected a number >= 0", py_repr(Some(spd))));
                     }
                 }
                 if let Some(per) = bg_obj.get("period") {
-                    if !is_num(Some(per)) || per.as_f64().unwrap() <= 0.0 {
+                    let valid = per.as_f64().map_or(false, |val| val > 0.0);
+                    if !is_num(Some(per)) || !valid {
                         errs.push(format!("background.period: {} is invalid, expected a number > 0", py_repr(Some(per))));
                     }
                 }
@@ -599,7 +623,8 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                 }
                 let fps_val = bg_obj.get("fps");
                 if let Some(fv) = fps_val {
-                    if !is_num(Some(fv)) || fv.as_f64().unwrap() < 0.1 || fv.as_f64().unwrap() > MAX_FPS {
+                    let valid = fv.as_f64().map_or(false, |val| val >= 0.1 && val <= MAX_FPS);
+                    if !is_num(Some(fv)) || !valid {
                         errs.push(format!("background.fps: {} out of 0.1..{MAX_FPS:.0} (the panel refreshes at {MAX_FPS:.0} Hz)", py_repr(Some(fv))));
                     }
                 }
@@ -785,7 +810,11 @@ fn validate_widget(
         }
         let sw = obj.get("stroke_width");
         if let Some(sw_val) = sw {
-            if !is_int(Some(sw_val)) || sw_val.as_i64().unwrap() < 1 {
+            let is_ge_1 = match sw_val.as_i64() {
+                Some(i) => i >= 1,
+                None => sw_val.as_u64().map_or(false, |u| u >= 1),
+            };
+            if !is_int(Some(sw_val)) || !is_ge_1 {
                 errs.push(format!("{where_}: stroke_width must be an integer >= 1, it is {}", py_repr(Some(sw_val))));
             }
         }
@@ -824,8 +853,12 @@ fn validate_widget(
     }
 
     if let Some(smp) = obj.get("samples") {
-        if is_int(Some(smp)) && smp.as_i64().unwrap() < 1 {
-            errs.push(format!("{where_}: samples must be >= 1, it is {}", smp.as_i64().unwrap()));
+        let is_lt_1 = match smp.as_i64() {
+            Some(i) => i < 1,
+            None => !smp.as_u64().map_or(false, |u| u >= 1),
+        };
+        if is_int(Some(smp)) && is_lt_1 {
+            errs.push(format!("{where_}: samples must be >= 1, it is {}", py_repr(Some(smp))));
         }
     }
 
