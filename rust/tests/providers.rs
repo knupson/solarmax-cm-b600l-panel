@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use vmaxpanel::metrics::{Value, is_metric};
 use vmaxpanel::providers::{
@@ -228,13 +228,13 @@ fn sysinfo_provider_acota_dt_minimo_y_tasas_por_adaptador() {
         bytes_recv: 400,
         bytes_sent: 200,
     };
-    src.nics = BTreeMap::from([(
+    src.nics = vec![(
         "Ethernet".into(),
         NetCounter {
             bytes_recv: 1000,
             bytes_sent: 500,
         },
-    )]);
+    )];
 
     let mut p = SysinfoProvider::with_source(src);
     let first = p.read();
@@ -249,3 +249,62 @@ fn sysinfo_provider_acota_dt_minimo_y_tasas_por_adaptador() {
     assert_eq!(num(&second["net.ethernet.down"]), 2000.0);
     assert_eq!(num(&second["net.ethernet.up"]), 1000.0);
 }
+
+#[test]
+fn test_net_name_preserves_adapter_table_order() {
+    let mut src1 = FakeSysinfoSource::default();
+    src1.if_stats = vec![
+        ("Wi-Fi".into(), NetIfStat { is_up: true, speed_mbps: 100 }),
+        ("Ethernet".into(), NetIfStat { is_up: true, speed_mbps: 1000 }),
+    ];
+    let mut p1 = SysinfoProvider::with_source(src1);
+    assert_eq!(text(&p1.read()["net.name"]), "Wi-Fi · 100 Mbps");
+
+    let mut src2 = FakeSysinfoSource::default();
+    src2.if_stats = vec![
+        ("Ethernet".into(), NetIfStat { is_up: true, speed_mbps: 1000 }),
+        ("Wi-Fi".into(), NetIfStat { is_up: true, speed_mbps: 100 }),
+    ];
+    let mut p2 = SysinfoProvider::with_source(src2);
+    assert_eq!(text(&p2.read()["net.name"]), "Ethernet · 1 Gbps");
+}
+
+#[test]
+fn test_disconnected_adapter_is_still_declared_and_serves_rate() {
+    let mut src = FakeSysinfoSource::default();
+    src.nics = vec![
+        ("Ethernet".into(), NetCounter { bytes_recv: 1000, bytes_sent: 500 }),
+        ("Wi-Fi Desconectada".into(), NetCounter { bytes_recv: 0, bytes_sent: 0 }),
+    ];
+    src.if_stats = vec![
+        ("Ethernet".into(), NetIfStat { is_up: true, speed_mbps: 1000 }),
+        ("Wi-Fi Desconectada".into(), NetIfStat { is_up: false, speed_mbps: 0 }),
+    ];
+    let mut p = SysinfoProvider::with_source(src);
+    let metrics = p.metrics();
+    assert!(metrics.contains(&"net.wi-fi-desconectada.down".to_string()));
+    assert!(metrics.contains(&"net.wi-fi-desconectada.up".to_string()));
+    let sample = p.read();
+    assert_eq!(num(&sample["net.wi-fi-desconectada.down"]), 0.0);
+    assert_eq!(num(&sample["net.wi-fi-desconectada.up"]), 0.0);
+}
+
+#[test]
+fn test_vanished_adapter_serves_absent_rate_none() {
+    let mut src = FakeSysinfoSource::default();
+    src.nics = vec![
+        ("Ethernet".into(), NetCounter { bytes_recv: 1000, bytes_sent: 500 }),
+        ("WireGuard".into(), NetCounter { bytes_recv: 2000, bytes_sent: 1000 }),
+    ];
+    let mut p = SysinfoProvider::with_source(src);
+    let first = p.read();
+    assert!(first.contains_key("net.wireguard.down"));
+
+    // El adaptador desaparece de las lecturas subsecuentes
+    p.source_mut().remove_nic("WireGuard");
+    let second = p.read();
+    assert_eq!(second.get("net.wireguard.down"), None);
+    assert_eq!(second.get("net.wireguard.up"), None);
+    assert!(second.contains_key("net.ethernet.down"));
+}
+
