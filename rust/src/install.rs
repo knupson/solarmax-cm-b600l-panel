@@ -436,6 +436,14 @@ impl Drop for TempXml {
 }
 /// Lo que impide registrar la tarea, antes de tocar el panel o el sistema.
 pub fn puede_instalar(options: &InstallOptions) -> Result<(), String> {
+    // Desde rust/target la tarea apuntaría a un exe que cargo pisa, sin sidecar ni perfiles.
+    let perfiles = Anchor::at(&options.working_dir).profiles_dir();
+    if !perfiles.is_dir() {
+        return Err(format!(
+            "No se registró nada: no está {}. Copiá {EXE_CONSOLA} y {EXE_VENTANA} a la raíz del repo o del release e instalá desde ahí.",
+            perfiles.display()
+        ));
+    }
     if !options.executable.is_file() {
         return Err(format!(
             "No se registró nada: falta {}. {EXE_VENTANA} va en la misma carpeta que {EXE_CONSOLA}.",

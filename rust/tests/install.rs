@@ -30,6 +30,7 @@ impl Env {
             ..Default::default()
         };
         fs::write(root.join("vmaxpanelw.exe"), b"").unwrap();
+        fs::create_dir_all(root.join("vmaxpanel/profiles")).unwrap();
         let options = InstallOptions {
             executable: root.join("vmaxpanelw.exe"),
             usuario: "DOM\\u".into(),
@@ -743,4 +744,24 @@ fn sin_el_binario_sin_consola_no_se_registra_nada() {
     assert_eq!(code, 2);
     assert!(r.calls.is_empty());
     assert!(l.join(" ").contains("vmaxpanelw.exe"));
+}
+
+#[test]
+fn sin_la_carpeta_de_perfiles_al_lado_no_se_registra_nada() {
+    // Como al correr desde rust/target: el exe está, pero sin perfiles ni sidecar.
+    let e = Env::new();
+    fs::remove_dir_all(e.root.join("vmaxpanel")).unwrap();
+    let mut r = FakeRunner::default();
+    let (code, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| r.run(a));
+    assert_eq!(code, 2);
+    assert!(r.calls.is_empty());
+    assert!(l.join(" ").contains("profiles"), "{l:?}");
+
+    // Por el CLI tampoco: ni se llega a diagnosticar, que abriría el panel.
+    let mut c = entorno::Entorno::new(&e.root);
+    c.env.diagnostico = Box::new(|_, _, _| panic!("no tenía que diagnosticar"));
+    let code = c.run(&["--profile".as_ref(), e.profile.as_os_str(), "--instalar".as_ref()]);
+    assert_eq!(code, 2);
+    assert!(c.llamadas.lock().unwrap().is_empty());
+    assert!(c.out().contains("profiles"), "{}", c.out());
 }
