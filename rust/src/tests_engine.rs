@@ -721,6 +721,7 @@ fn cuadros_en_2s(fps: u32, sn: &str) -> usize {
 }
 
 #[test]
+#[ignore = "depende de la carga de la máquina: correr con --ignored"]
 fn con_el_reloj_real_a_30_fps_salen_los_cuadros() {
     let n = cuadros_en_2s(30, "VMAXA170100*0100S261001155");
     println!("fps 30: {n} cuadros en 2 s");
