@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use vmaxpanel::layout::model::Font;
-use vmaxpanel::render::fonts::FontResolver;
+use vmaxpanel::render::fonts::{Cara, FontResolver};
 
 fn win_fonts_dir() -> PathBuf {
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -251,4 +251,15 @@ fn test_a_font_file_that_cannot_be_opened_falls_back_without_raising() {
     bad_font.family = "FuenteQueFalla".to_string();
     let f = r.resolve(&bad_font, 1.0);
     assert!(f.size == 20.0);
+}
+
+// Pillow: ImageFont.truetype("tahomabd.ttf", 12).getname() == ('Tahoma', 'Bold')
+#[test]
+fn test_names_come_from_the_english_records_not_the_first_language() {
+    if !has_win_font("tahomabd.ttf") {
+        eprintln!("skip: tahomabd.ttf no presente");
+        return;
+    }
+    let cara = Cara::new(win_fonts_dir().join("tahomabd.ttf"), 0);
+    assert_eq!(cara.get_name(), ("Tahoma".to_string(), "Bold".to_string()));
 }

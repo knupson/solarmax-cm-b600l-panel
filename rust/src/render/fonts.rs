@@ -11,6 +11,112 @@ const MAX_CARAS: u32 = 16;
 const EXTS: &[&str] = &["ttf", "otf", "ttc"];
 const BOLD_HINTS: &[&str] = &["bold", "bd", "black", "heavy", "semibold"];
 
+fn stem_de(path: &Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn be16(data: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn be32(data: &[u8], at: usize) -> Option<usize> {
+    Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize)
+}
+
+/// Tabla sfnt de la cara `index` (los .ttc traen un directorio por cara).
+fn tabla<'a>(data: &'a [u8], index: u32, tag: &[u8; 4]) -> Option<&'a [u8]> {
+    let base = if data.starts_with(b"ttcf") {
+        be32(data, 12 + 4 * index as usize)?
+    } else {
+        0
+    };
+    for i in 0..be16(data, base + 4)? as usize {
+        let rec = base + 12 + 16 * i;
+        if data.get(rec..rec + 4)? == tag {
+            let off = be32(data, rec + 8)?;
+            let len = be32(data, rec + 12)?;
+            return data.get(off..off.checked_add(len)?);
+        }
+    }
+    None
+}
+
+/// Elige el registro de un nameID como `tt_face_get_name` de FreeType: manda el inglés de
+/// Windows, después el de Apple y por último Unicode; el primer registro no sirve porque
+/// puede estar en cualquier idioma ("Negreta" en tahomabd.ttf).
+fn nombre_sfnt(name: &[u8], id: u16) -> Option<String> {
+    let count = be16(name, 2)? as usize;
+    let storage = be16(name, 4)? as usize;
+    let (mut win, mut roman, mut mac_en, mut unicode) = (None, None, None, None);
+    let mut win_en = false;
+    for i in 0..count {
+        let rec = 6 + 12 * i;
+        let platform = be16(name, rec)?;
+        let encoding = be16(name, rec + 2)?;
+        let language = be16(name, rec + 4)?;
+        let len = be16(name, rec + 8)? as usize;
+        if be16(name, rec + 6)? != id || len == 0 {
+            continue;
+        }
+        let start = storage + be16(name, rec + 10)? as usize;
+        let Some(bytes) = name.get(start..start + len) else {
+            continue;
+        };
+        match platform {
+            0 | 2 => unicode = Some((bytes, true)),
+            1 if language == 0 => mac_en = Some((bytes, false)),
+            1 if encoding == 0 => roman = Some((bytes, false)),
+            3 if win.is_none() || language & 0x3ff == 0x009 => {
+                if matches!(encoding, 0 | 1 | 10) {
+                    win = Some((bytes, true));
+                    win_en = language & 0x3ff == 0x009;
+                }
+            }
+            _ => {}
+        }
+    }
+    let apple = mac_en.or(roman);
+    let (bytes, utf16) = match (win, apple) {
+        (Some(w), a) if a.is_none() || win_en => w,
+        (_, Some(a)) => a,
+        _ => unicode?,
+    };
+    // FreeType entrega ASCII: todo lo demás llega a Pillow como '?'.
+    let ascii = |u: u16| {
+        if (32..128).contains(&u) {
+            u as u8 as char
+        } else {
+            '?'
+        }
+    };
+    Some(if utf16 {
+        bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .map(ascii)
+            .collect()
+    } else {
+        bytes
+            .iter()
+            .take_while(|&&b| b != 0)
+            .map(|&b| ascii(b.into()))
+            .collect()
+    })
+}
+
+/// (familia, estilo) de una cara, tal como los informa `font.getname()` de Pillow.
+fn nombres(data: &[u8], index: u32) -> (Option<String>, String) {
+    let Some(name) = tabla(data, index, b"name") else {
+        return (None, String::new());
+    };
+    let primero = |ids: &[u16]| ids.iter().find_map(|&id| nombre_sfnt(name, id));
+    (primero(&[1, 16]), primero(&[2, 17]).unwrap_or_default())
+}
+
 /// Archivo de fuente y la cara (face index) en su interior.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cara {
@@ -28,35 +134,11 @@ impl Cara {
 
     /// Obtiene el nombre de familia y estilo de la fuente leyendo su tabla de nombres.
     pub fn get_name(&self) -> (String, String) {
-        if let Ok(data) = std::fs::read(&self.path) {
-            if let Some(font) = swash::FontRef::from_index(&data, self.index as usize) {
-                let mut family = String::new();
-                let mut style = String::new();
-                for s in font.localized_strings() {
-                    if (s.id() == swash::StringId::TypographicFamily
-                        || s.id() == swash::StringId::Family)
-                        && family.is_empty()
-                    {
-                        family = s.chars().collect();
-                    }
-                    if (s.id() == swash::StringId::TypographicSubFamily
-                        || s.id() == swash::StringId::SubFamily)
-                        && style.is_empty()
-                    {
-                        style = s.chars().collect();
-                    }
-                }
-                return (family, style);
-            }
-        }
-        (
-            self.path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string(),
-            String::new(),
-        )
+        let (family, style) = std::fs::read(&self.path)
+            .ok()
+            .map(|data| nombres(&data, self.index))
+            .unwrap_or_default();
+        (family.unwrap_or_else(|| stem_de(&self.path)), style)
     }
 
     /// Calcula el ancho de avance horizontal de una cadena para el tamaño indicado.
@@ -272,34 +354,11 @@ impl FontResolver {
         };
 
         for i in 0..MAX_CARAS {
-            let font = match swash::FontRef::from_index(&data, i as usize) {
-                Some(f) => f,
-                None => break,
-            };
-            let mut family = String::new();
-            let mut style = String::new();
-            for s in font.localized_strings() {
-                if (s.id() == swash::StringId::TypographicFamily
-                    || s.id() == swash::StringId::Family)
-                    && family.is_empty()
-                {
-                    family = s.chars().collect();
-                }
-                if (s.id() == swash::StringId::TypographicSubFamily
-                    || s.id() == swash::StringId::SubFamily)
-                    && style.is_empty()
-                {
-                    style = s.chars().collect();
-                }
+            if swash::FontRef::from_index(&data, i as usize).is_none() {
+                break;
             }
-            let family = if family.is_empty() {
-                path.file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_string()
-            } else {
-                family
-            };
+            let (family, style) = nombres(&data, i);
+            let family = family.unwrap_or_else(|| stem_de(path));
             res.push((Cara::new(path.to_path_buf(), i), family, style));
         }
         res
