@@ -666,3 +666,63 @@ fn sin_permiso_para_global_usa_local() {
     assert_eq!(r.unwrap_err(), YaCorre);
     assert_eq!(*trabar(&pedidos), ["Global\\x", "Local\\x"]);
 }
+
+#[test]
+fn el_reloj_real_no_redondea_al_tick_de_windows() {
+    let clock = RealClock::new();
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        clock.sleep(0.005);
+    }
+    let pasado = t0.elapsed();
+    assert!(pasado >= Duration::from_millis(100), "{pasado:?}");
+    assert!(pasado < Duration::from_millis(150), "{pasado:?}");
+}
+
+#[test]
+fn el_reloj_real_se_deja_interrumpir_mientras_duerme() {
+    let clock = Arc::new(RealClock::new());
+    let c = clock.clone();
+    let hilo = std::thread::spawn(move || c.sleep(30.0));
+    std::thread::sleep(Duration::from_millis(50));
+    let t0 = Instant::now();
+    clock.interrupt();
+    hilo.join().unwrap();
+    assert!(t0.elapsed() < Duration::from_millis(200), "{:?}", t0.elapsed());
+}
+
+// Cuadros que salen en 2 s con el reloj de verdad y un fondo liso. `sn` fija la
+// geometría: con un panel chico se mide el reloj y no el render sin optimizar.
+fn cuadros_en_2s(fps: u32, sn: &str) -> usize {
+    let m = montar(Opciones {
+        transports: vec![FakeTransport::con_sn(sn)],
+        iterations: None,
+        raw: con(json!({"panel":{"rotate":0,"brightness":100,"fps":fps,"jpeg_quality":82}})),
+        ..opciones()
+    });
+    let mut eng = m.eng;
+    eng.clock = Arc::new(RealClock::new());
+    let eng = Arc::new(eng);
+    let hilo = {
+        let eng = eng.clone();
+        std::thread::spawn(move || eng.run().unwrap())
+    };
+    let limite = Instant::now() + Duration::from_secs(30);
+    while eng.state()["frames"] == 0 {
+        assert!(Instant::now() < limite, "no salió ningún cuadro");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let antes = eng.state()["frames"].as_u64().unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    let despues = eng.state()["frames"].as_u64().unwrap();
+    eng.stop();
+    hilo.join().unwrap();
+    (despues - antes) as usize
+}
+
+#[test]
+fn con_el_reloj_real_a_30_fps_salen_los_cuadros() {
+    let n = cuadros_en_2s(30, "VMAXA170100*0100S261001155");
+    println!("fps 30: {n} cuadros en 2 s");
+    assert!(n >= 50, "{n} cuadros en 2 s");
+}

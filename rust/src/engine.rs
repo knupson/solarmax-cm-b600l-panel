@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -33,16 +33,19 @@ pub trait Clock: Send + Sync {
 /// Reloj monótono cuyo sueño se puede cortar, para que "Salir" no espere el backoff.
 pub struct RealClock {
     origen: Instant,
-    cortar: Mutex<bool>,
-    aviso: Condvar,
+    cortar: AtomicBool,
 }
+
+// `thread::sleep` usa el temporizador de alta resolución; las esperas sobre un
+// `Condvar` se redondean en Windows al tick de 15,6 ms y bajan los fps. La tajada
+// acota cuánto tarda en verse una interrupción.
+const TAJADA: Duration = Duration::from_millis(10);
 
 impl Default for RealClock {
     fn default() -> Self {
         Self {
             origen: Instant::now(),
-            cortar: Mutex::new(false),
-            aviso: Condvar::new(),
+            cortar: AtomicBool::new(false),
         }
     }
 }
@@ -53,12 +56,11 @@ impl RealClock {
     }
 
     pub fn interrupt(&self) {
-        *trabar(&self.cortar) = true;
-        self.aviso.notify_all();
+        self.cortar.store(true, Ordering::SeqCst);
     }
 
     pub fn reset(&self) {
-        *trabar(&self.cortar) = false;
+        self.cortar.store(false, Ordering::SeqCst);
     }
 }
 
@@ -68,11 +70,16 @@ impl Clock for RealClock {
     }
 
     fn sleep(&self, s: f64) {
-        if s > 0.0 {
-            let guard = trabar(&self.cortar);
-            let _ = self
-                .aviso
-                .wait_timeout_while(guard, Duration::from_secs_f64(s), |cortar| !*cortar);
+        if s <= 0.0 {
+            return;
+        }
+        let fin = Instant::now() + Duration::from_secs_f64(s);
+        while !self.cortar.load(Ordering::SeqCst) {
+            let resta = fin.saturating_duration_since(Instant::now());
+            if resta.is_zero() {
+                break;
+            }
+            std::thread::sleep(resta.min(TAJADA));
         }
     }
 }
