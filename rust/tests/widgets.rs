@@ -405,3 +405,37 @@ fn texto_se_dibuja_aunque_el_archivo_de_fuente_se_borre_despues_de_resolver() {
     widgets::draw(&mut image, &widget("label", json!({})), None, &mut ctx);
     assert!(bbox(&image).is_some());
 }
+
+#[test]
+fn test_image_resize_premultiplies_alpha_like_pillow() {
+    // Fila 16 de Pillow: 8x8, mitad roja opaca y mitad verde transparente, a 32x32
+    // con LANCZOS y pegado sobre negro. El verde nunca aparece.
+    const ROJO: [u8; 32] = [
+        255, 255, 255, 255, 255, 255, 255, 251, 247, 250, 255, 255, 255, 255, 232, 166, 89, 23,
+        0, 0, 0, 0, 5, 8, 4, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_fn(8, 8, |x, _| {
+        image::Rgba(if x < 4 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 255, 0, 0]
+        })
+    })
+    .save(tmp.path().join("logo.png"))
+    .unwrap();
+    let im = paint(
+        widget("image", json!({"x":0,"y":0,"w":32,"h":32})),
+        None,
+        1.,
+        &[],
+        tmp.path(),
+    );
+    for (x, rojo) in ROJO.iter().enumerate() {
+        let p = px(&im, x as u32, 16);
+        assert!(
+            p[0].abs_diff(*rojo) <= 2 && p[1] <= 2 && p[2] == 0,
+            "x={x}: {p:?}, Pillow da ({rojo}, 0, 0)"
+        );
+    }
+}

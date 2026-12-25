@@ -355,8 +355,17 @@ fn image(img: &mut Pixmap, w: &ImageWidget, ctx: &DrawCtx<'_>) {
         return;
     };
     let Ok(asset) = image::open(path) else { return };
+    // Pillow remuestrea con el alfa premultiplicado: sin eso el color de los píxeles
+    // transparentes se filtra en los bordes.
+    let mut asset = asset.to_rgba8();
+    for p in asset.pixels_mut() {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
+        }
+    }
     let asset = image::imageops::resize(
-        &asset.to_rgba8(),
+        &asset,
         s(ctx.scale, w.w).max(1) as u32,
         s(ctx.scale, w.h).max(1) as u32,
         image::imageops::FilterType::Lanczos3,
@@ -364,7 +373,9 @@ fn image(img: &mut Pixmap, w: &ImageWidget, ctx: &DrawCtx<'_>) {
     let (x, y) = (s(ctx.scale, w.x), s(ctx.scale, w.y));
     let mut layer = Pixmap::new(asset.width(), asset.height()).unwrap();
     for (dst, p) in layer.data_mut().chunks_exact_mut(4).zip(asset.pixels()) {
-        premultiply(dst, [p[0], p[1], p[2]], p[3]);
+        let a = p[3] as u32;
+        let rgb = std::array::from_fn(|c| (p[c] as u32 * 255 / a.max(1)).min(255) as u8);
+        premultiply(dst, rgb, p[3]);
     }
     composite(img, &layer, x, y);
 }
