@@ -150,3 +150,10 @@ fn test_humanize_duration_is_available_to_a_text_widget() {
     assert_eq!(format_value(&w, Some(&Value::Num(33098.0))), "9h 11m");
     assert_eq!(format_value(&w, None), DASH);
 }
+
+// Python: "{0:.0f} W".format(1234.5) == "1234 W"
+#[test]
+fn test_an_explicit_field_index_zero_is_accepted() {
+    let w = text_widget("{0:.0f} W", "none", Vec::new());
+    assert_eq!(format_value(&w, Some(&Value::Num(1234.5))), "1234 W");
+}

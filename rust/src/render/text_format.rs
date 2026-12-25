@@ -104,6 +104,8 @@ fn try_format(fmt: &str, val: &Value) -> Option<String> {
     let prefix = &fmt[..start];
     let suffix = &fmt[end + 1..];
     let inside = &fmt[start + 1..end];
+    // "{0:...}" es el mismo campo que "{:...}".
+    let inside = inside.strip_prefix('0').unwrap_or(inside);
     let spec = if let Some(stripped) = inside.strip_prefix(':') {
         stripped
     } else {
