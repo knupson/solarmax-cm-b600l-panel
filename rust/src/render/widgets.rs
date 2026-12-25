@@ -304,7 +304,7 @@ fn graph(img: &mut Pixmap, w: &GraphWidget, value: Option<&Value>, ctx: &DrawCtx
     let (x, y) = (s(ctx.scale, w.x), s(ctx.scale, w.y));
     let (ww, hh) = (size(ctx.scale, w.w), size(ctx.scale, w.h));
     if !w.track.is_empty() {
-        box_fill(img, x, y, ww + 1, hh + 1, 0, &w.track)
+        box_fill(img, x, y, ww.saturating_add(1), hh.saturating_add(1), 0, &w.track)
     }
     let mut series = ctx.history.series(&w.metric);
     if w.samples > 0 && series.len() > w.samples as usize {
@@ -431,11 +431,11 @@ pub fn draw(img: &mut Pixmap, w: &Widget, value: Option<&Value>, ctx: &mut DrawC
                 size(ctx.scale, w.h),
                 size(ctx.scale, w.radius),
             );
-            box_fill(img, x, y, ww + 1, hh + 1, r, &w.track);
+            box_fill(img, x, y, ww.saturating_add(1), hh.saturating_add(1), r, &w.track);
             if let Some(f) = fraction(&w.metric, w.min, w.max, value) {
                 let fw = (ww as f64 * f) as i32;
                 if fw > 2 {
-                    box_fill(img, x, y, fw + 1, hh + 1, r, &w.fill)
+                    box_fill(img, x, y, fw.saturating_add(1), hh.saturating_add(1), r, &w.fill)
                 }
             }
         }
