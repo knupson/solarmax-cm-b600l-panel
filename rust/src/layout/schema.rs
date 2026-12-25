@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::loader::LayoutError;
 use super::model::*;
 
@@ -435,8 +437,20 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                     errs.push(format!("panel: unknown key {k:?}"));
                 }
             }
-            let rot = p_obj.get("rotate").and_then(|v| v.as_i64()).unwrap_or(0);
-            if !ROTATIONS.contains(&(rot as u16)) {
+            let rot_valid = match p_obj.get("rotate") {
+                None => true,
+                Some(Value::Number(n)) => {
+                    if let Some(i) = n.as_i64() {
+                        i == 0 || i == 90 || i == 180 || i == 270
+                    } else if let Some(f) = n.as_f64() {
+                        (f == 0.0 || f == 90.0 || f == 180.0 || f == 270.0) && f.fract() == 0.0
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if !rot_valid {
                 errs.push(format!("panel.rotate: {} is invalid, expected 0, 90, 180 or 270", py_repr(p_obj.get("rotate"))));
             }
             let b = p_obj.get("brightness");
@@ -1023,7 +1037,9 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
 
     let p = map.get("panel").unwrap().as_object().unwrap();
     let panel = PanelCfg {
-        rotate: p.get("rotate").and_then(|v| v.as_u64()).unwrap_or(0) as u16,
+        rotate: p.get("rotate").and_then(|v| {
+            v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))
+        }).unwrap_or(0) as u16,
         brightness: p.get("brightness").and_then(|v| v.as_u64()).unwrap_or(100) as u8,
         fps: p.get("fps").and_then(|v| v.as_f64()).unwrap_or(1.0),
         jpeg_quality: p.get("jpeg_quality").and_then(|v| v.as_u64()).unwrap_or(82) as u8,

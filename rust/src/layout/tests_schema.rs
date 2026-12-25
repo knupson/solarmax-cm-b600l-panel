@@ -108,6 +108,26 @@ fn test_rotate_must_be_a_quarter_turn() {
 }
 
 #[test]
+fn test_validacion_panel_rotate_coincide_con_python() {
+    let mut raw = minimal_json();
+    for bad in [json!("180"), json!(45.5), json!(65716), json!(null)] {
+        raw["panel"]["rotate"] = bad.clone();
+        let errs = schema::validate(&raw);
+        assert!(
+            errs.iter().any(|e| e.contains("panel.rotate")),
+            "Se esperaba error para rotate={bad:?}, pero pasó: {errs:?}"
+        );
+    }
+
+    raw["panel"]["rotate"] = json!(180.0);
+    let errs = schema::validate(&raw);
+    assert_eq!(errs, Vec::<String>::new(), "180.0 debe ser válido");
+    let lay = schema::build(&raw).expect("180.0 debe construir sin error");
+    assert_eq!(lay.panel.rotate, 180, "180.0 debe construirse como 180");
+}
+
+
+#[test]
 fn test_brightness_and_quality_ranges() {
     let mut raw = minimal_json();
     raw["panel"] = json!({"rotate": 0, "brightness": 400, "fps": 1, "jpeg_quality": 200});
