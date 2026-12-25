@@ -15,7 +15,7 @@ use eframe::egui;
 use crate::cli::Args;
 use crate::paths::Anchor;
 
-pub use control::{Campo, EditorUi, Opcion, Rol, geometria_inicial};
+pub use control::{Abandono, Campo, EditorUi, Opcion, Respuesta, Rol, geometria_inicial};
 pub use state::{
     EditorState, demo_history, demo_sample, lineas_grilla, pista_fondo, vista_tras_zoom,
     zoom_step,
