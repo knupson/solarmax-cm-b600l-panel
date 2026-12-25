@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::json;
 
 use crate::layout::loader::{
-    load, loads, save, save_raw, to_dict, ProfileStore, Reload,
+    format_rule_value, load, loads, save, save_raw, to_dict, ProfileStore, Reload,
 };
 use crate::layout::model::Widget;
 use crate::layout::schema;
@@ -90,6 +90,14 @@ fn minimal() -> serde_json::Value {
 
 fn write_json(path: &Path, val: &serde_json::Value) {
     std::fs::write(path, serde_json::to_string_pretty(val).unwrap()).unwrap();
+}
+
+#[test]
+fn test_format_rule_value_preserva_precision_decimal_minima() {
+    assert_eq!(format_rule_value(0.00000000001), "0.00000000001");
+    assert_eq!(format_rule_value(1e16), "10000000000000000");
+    assert_eq!(format_rule_value(85.0), "85");
+    assert_eq!(format_rule_value(-85.5), "-85.5");
 }
 
 #[test]
@@ -332,6 +340,17 @@ fn test_two_writers_do_not_share_the_temp_file() {
     save_raw(&minimal(), &path).unwrap();
     save_raw(&minimal(), &path).unwrap();
 
+    // La lista es global y los otros tests guardan en paralelo: sólo cuentan los de esta carpeta.
+    let vistos: Vec<_> = crate::layout::loader::LAST_TEMP_PATHS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.parent() == Some(tmp.path.as_path()))
+        .cloned()
+        .collect();
+    assert_eq!(vistos.len(), 2);
+    assert_ne!(vistos[0], vistos[1], "it reused the same temp file: {:?}", vistos);
+
     let tmp_files: Vec<_> = std::fs::read_dir(&tmp.path)
         .unwrap()
         .filter_map(|e| e.ok())
@@ -532,3 +551,93 @@ fn test_every_background_type_survives_a_round_trip() {
         );
     }
 }
+
+#[test]
+fn test_guardado_coincide_byte_a_byte_con_python() {
+    let vitals_path = find_profile("vitals.json");
+    let layout = load(&vitals_path).expect("debe cargar vitals.json");
+
+    let tmp = TempDir::new("save_byte_cmp");
+    let out_path = tmp.path.join("vitals_saved_rust.json");
+    save(&layout, &out_path).expect("debe guardar vitals.json");
+
+    let rust_bytes = std::fs::read(&out_path).expect("debe leer archivo guardado por rust");
+
+    let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/vitals_saved_by_python.json");
+    let py_bytes = std::fs::read(&fixture_path).expect("debe leer fixture de python");
+
+    if rust_bytes != py_bytes {
+        let rust_str = String::from_utf8_lossy(&rust_bytes);
+        let py_str = String::from_utf8_lossy(&py_bytes);
+        // Mostrar primera diferencia para diagnóstico
+        for (i, (r, p)) in rust_str.lines().zip(py_str.lines()).enumerate() {
+            if r != p {
+                panic!("Diferencia en línea {}:\nRust:   {:?}\nPython: {:?}", i + 1, r, p);
+            }
+        }
+        if rust_bytes.len() != py_bytes.len() {
+            panic!(
+                "Longitudes distintas: Rust {} bytes vs Python {} bytes (líneas: Rust {} vs Python {})",
+                rust_bytes.len(),
+                py_bytes.len(),
+                rust_str.lines().count(),
+                py_str.lines().count()
+            );
+        }
+    }
+
+    assert_eq!(rust_bytes, py_bytes);
+}
+
+#[test]
+fn test_guardado_mantiene_enteros_en_min_max_angulos() {
+    let mut raw = minimal();
+    let widgets = raw.get_mut("widgets").unwrap().as_array_mut().unwrap();
+    widgets.push(json!({
+        "id": "a",
+        "type": "arc",
+        "metric": "cpu.load",
+        "x": 100,
+        "y": 100,
+        "r": 40,
+        "thickness": 6,
+        "start_angle": 135,
+        "sweep": 270,
+        "fill": "#3987E5",
+        "track": "#242834",
+        "min": 0,
+        "max": 100
+    }));
+    widgets.push(json!({
+        "id": "g",
+        "type": "graph",
+        "metric": "cpu.load",
+        "x": 10,
+        "y": 10,
+        "w": 200,
+        "h": 60,
+        "color": "#3987E5",
+        "track": "#242834",
+        "samples": 90,
+        "min": 0,
+        "max": 100
+    }));
+
+    let layout = schema::build(&raw).unwrap();
+    let tmp = TempDir::new("save_ints");
+    let out_path = tmp.path.join("ints.json");
+    save(&layout, &out_path).unwrap();
+    let file_text = std::fs::read_to_string(&out_path).unwrap();
+
+    assert!(file_text.contains(r#""start_angle": 135"#));
+    assert!(file_text.contains(r#""sweep": 270"#));
+    assert!(file_text.contains(r#""min": 0"#));
+    assert!(file_text.contains(r#""max": 100"#));
+    assert!(!file_text.contains(r#""start_angle": 135.0"#));
+    assert!(!file_text.contains(r#""sweep": 270.0"#));
+    assert!(!file_text.contains(r#""min": 0.0"#));
+    assert!(!file_text.contains(r#""max": 100.0"#));
+}
+
+

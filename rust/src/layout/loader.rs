@@ -43,19 +43,57 @@ pub fn load(path: impl AsRef<Path>) -> Result<Layout, LayoutError> {
 }
 
 pub fn format_rule_value(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e16 {
-        format!("{:.0}", value)
-    } else {
-        let mut s = format!("{:.10}", value);
-        if s.contains('.') {
-            while s.ends_with('0') {
-                s.pop();
+    let s = value.to_string();
+    let mut expanded = if s.contains('e') || s.contains('E') {
+        let neg = s.starts_with('-');
+        let abs_s = if neg { &s[1..] } else { &s[..] };
+        let parts: Vec<&str> = abs_s.split(['e', 'E']).collect();
+        let mantissa = parts[0];
+        let exp: i32 = parts.get(1).and_then(|e| e.parse().ok()).unwrap_or(0);
+        let (int_part, frac_part) = match mantissa.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (mantissa, ""),
+        };
+        let body = if exp > 0 {
+            let uexp = exp as usize;
+            if frac_part.len() <= uexp {
+                format!("{}{}{}", int_part, frac_part, "0".repeat(uexp - frac_part.len()))
+            } else {
+                format!("{}{}.{}", int_part, &frac_part[..uexp], &frac_part[uexp..])
             }
-            if s.ends_with('.') {
-                s.pop();
+        } else if exp < 0 {
+            let shift = (-exp) as usize;
+            if int_part.len() <= shift {
+                format!("0.{}{}{}", "0".repeat(shift - int_part.len()), int_part, frac_part)
+            } else {
+                format!("{}.{}{}", &int_part[..int_part.len() - shift], &int_part[int_part.len() - shift..], frac_part)
             }
+        } else if frac_part.is_empty() {
+            int_part.to_string()
+        } else {
+            format!("{int_part}.{frac_part}")
+        };
+        if neg {
+            format!("-{body}")
+        } else {
+            body
         }
+    } else {
         s
+    };
+
+    if expanded.contains('.') {
+        while expanded.ends_with('0') {
+            expanded.pop();
+        }
+        if expanded.ends_with('.') {
+            expanded.pop();
+        }
+    }
+    if expanded.is_empty() || expanded == "-0" {
+        "0".to_string()
+    } else {
+        expanded
     }
 }
 
@@ -130,6 +168,14 @@ fn background_to_dict(bg: &Background) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
+fn num_or_int(v: f64) -> serde_json::Value {
+    if v.fract() == 0.0 && v.abs() <= i64::MAX as f64 {
+        serde_json::json!(v as i64)
+    } else {
+        serde_json::json!(v)
+    }
+}
+
 fn widget_to_dict(widget: &Widget) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     match widget {
@@ -181,10 +227,10 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("fill".to_string(), serde_json::json!(w.fill));
             map.insert("track".to_string(), serde_json::json!(w.track));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Arc(w) => {
@@ -195,15 +241,15 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("metric".to_string(), serde_json::json!(w.metric));
             map.insert("r".to_string(), serde_json::json!(w.r));
             map.insert("thickness".to_string(), serde_json::json!(w.thickness));
-            map.insert("start_angle".to_string(), serde_json::json!(w.start_angle));
-            map.insert("sweep".to_string(), serde_json::json!(w.sweep));
+            map.insert("start_angle".to_string(), num_or_int(w.start_angle));
+            map.insert("sweep".to_string(), num_or_int(w.sweep));
             map.insert("fill".to_string(), serde_json::json!(w.fill));
             map.insert("track".to_string(), serde_json::json!(w.track));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Graph(w) => {
@@ -218,10 +264,10 @@ fn widget_to_dict(widget: &Widget) -> serde_json::Value {
             map.insert("track".to_string(), serde_json::json!(w.track));
             map.insert("samples".to_string(), serde_json::json!(w.samples));
             if let Some(min) = w.min {
-                map.insert("min".to_string(), serde_json::json!(min));
+                map.insert("min".to_string(), num_or_int(min));
             }
             if let Some(max) = w.max {
-                map.insert("max".to_string(), serde_json::json!(max));
+                map.insert("max".to_string(), num_or_int(max));
             }
         }
         Widget::Image(w) => {
@@ -359,13 +405,26 @@ pub fn dumps_layout(raw: &serde_json::Value) -> String {
 
 static SERIE_TMP: AtomicU64 = AtomicU64::new(0);
 
-pub fn save_raw(raw: &serde_json::Value, path: impl AsRef<Path>) -> std::io::Result<()> {
-    let p = path.as_ref();
+#[cfg(test)]
+pub(crate) static LAST_TEMP_PATHS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub fn make_temp_path(p: &Path) -> PathBuf {
     let pid = std::process::id();
     let seq = SERIE_TMP.fetch_add(1, Ordering::SeqCst) + 1;
-    let tmp = PathBuf::from(format!("{}.{}.{}.tmp", p.display(), pid, seq));
+    PathBuf::from(format!("{}.{}.{}.tmp", p.display(), pid, seq))
+}
+
+pub fn save_raw(raw: &serde_json::Value, path: impl AsRef<Path>) -> std::io::Result<()> {
+    let p = path.as_ref();
+    let tmp = make_temp_path(p);
+    #[cfg(test)]
+    if let Ok(mut lock) = LAST_TEMP_PATHS.lock() {
+        lock.push(tmp.clone());
+    }
 
     let content = dumps_layout(raw);
+    #[cfg(windows)]
+    let content = content.replace("\r\n", "\n").replace('\n', "\r\n");
     if let Err(e) = std::fs::write(&tmp, content) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);

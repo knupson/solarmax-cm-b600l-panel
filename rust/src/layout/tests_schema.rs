@@ -100,12 +100,191 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_conversiones_en_build_coinciden_con_python() {
+    let mut raw = minimal_json();
+    raw["fonts"]["mono-14"]["bold"] = json!(1);
+    raw["background"] = json!({
+        "type": "gradient",
+        "stops": [{"at": 0.0, "color": "#000000"}, {"at": 1.0, "color": "#FFFFFF"}],
+        "angle": "45"
+    });
+    let lay = schema::build(&raw).expect("build debe tener éxito");
+    assert_eq!(lay.fonts["mono-14"].bold, true, "bold: 1 debe convertirse a true");
+    assert_eq!(lay.background.angle, 45.0, "angle: '45' debe convertirse a 45.0");
+}
+
+#[test]
+fn test_fallbacks_null_es_aceptado_como_en_python() {
+    let mut raw = minimal_json();
+    raw["fonts"]["mono-14"]["fallbacks"] = json!(null);
+    let errs = schema::validate(&raw);
+    assert_eq!(errs, Vec::<String>::new(), "fallbacks null debe ser aceptado");
+    let lay = schema::build(&raw).expect("fallbacks null debe construir sin error");
+    assert!(lay.fonts["mono-14"].fallbacks.is_empty());
+}
+
+#[test]
+fn test_rules_no_lista_genera_errores_de_python() {
+    // 1. "rules": "> 85"
+    let raw1 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14",
+        "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0,
+        "rules": "> 85"
+    }));
+    let errs1 = schema::validate(&raw1);
+    assert!(
+        errs1.iter().any(|e| e.contains("invalid rules[0].when '>'")),
+        "rules como string debe dar error de reglas, errs: {errs1:?}"
+    );
+
+    // 2. "rules": {"when": "> 85"}
+    let raw2 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14",
+        "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0,
+        "rules": {"when": "> 85"}
+    }));
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        errs2.iter().any(|e| e.contains("invalid rules[0].when 'when'")),
+        "rules como objeto debe dar error de reglas, errs: {errs2:?}"
+    );
+}
+
+#[test]
+fn test_numeros_gigantes_no_provocan_panico() {
+    let mut raw = minimal_json();
+    let big_num: serde_json::Value = serde_json::from_str("10000000000000000000").unwrap();
+
+    // 1. version gigante
+    raw["version"] = big_num.clone();
+    let errs = schema::validate(&raw);
+    assert!(
+        errs.iter().any(|e| e.contains("10000000000000000000")),
+        "version gigante debe dar error de versión y no panic, errs: {errs:?}"
+    );
+
+    // 2. designed_for width / height
+    let mut raw2 = minimal_json();
+    raw2["designed_for"]["width"] = big_num.clone();
+    raw2["designed_for"]["height"] = big_num.clone();
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        !errs2.iter().any(|e| e.contains("designed_for")),
+        "designed_for positivo gigante no debe fallar: {errs2:?}"
+    );
+
+    // 3. panel brightness y jpeg_quality
+    let mut raw3 = minimal_json();
+    raw3["panel"]["brightness"] = big_num.clone();
+    raw3["panel"]["jpeg_quality"] = big_num.clone();
+    let errs3 = schema::validate(&raw3);
+    assert!(
+        errs3.iter().any(|e| e.contains("brightness")) && errs3.iter().any(|e| e.contains("jpeg_quality")),
+        "panel out of range gigante debe dar error sin panic: {errs3:?}"
+    );
+
+    // 4. font size
+    let mut raw4 = minimal_json();
+    raw4["fonts"]["mono-14"]["size"] = big_num.clone();
+    let errs4 = schema::validate(&raw4);
+    assert!(
+        !errs4.iter().any(|e| e.contains("size must be")),
+        "font size positivo gigante no debe fallar: {errs4:?}"
+    );
+
+    // 5. rect stroke_width y graph samples
+    let raw5 = with_widget(json!({
+        "id": "r", "type": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "fill": "#ffffff",
+        "stroke": "#000000", "stroke_width": big_num.clone()
+    }));
+    let errs5 = schema::validate(&raw5);
+    assert!(
+        !errs5.iter().any(|e| e.contains("stroke_width")),
+        "stroke_width gigante no debe fallar: {errs5:?}"
+    );
+
+    let raw6 = with_widget(json!({
+        "id": "g", "type": "graph", "metric": "cpu.load", "x": 0, "y": 0, "w": 10, "h": 10,
+        "samples": big_num.clone()
+    }));
+    let errs6 = schema::validate(&raw6);
+    assert!(
+        !errs6.iter().any(|e| e.contains("samples")),
+        "samples gigante no debe fallar: {errs6:?}"
+    );
+}
+
+#[test]
+fn test_tipos_invalidos_y_valores_por_defecto() {
+    // 1. metric: 5
+    let raw1 = with_widget(json!({
+        "id": "t", "type": "text", "metric": 5, "font": "mono-14", "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0
+    }));
+    let errs1 = schema::validate(&raw1);
+    assert!(
+        errs1.iter().any(|e| e.contains("unknown metric 5")),
+        "metric 5 debe fallar con 'unknown metric 5', pero dio: {errs1:?}"
+    );
+
+    // 2. humanize: null
+    let raw2 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14", "x": 0, "y": 0,
+        "humanize": null
+    }));
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        errs2.iter().any(|e| e.contains("invalid humanize None")),
+        "humanize: null debe fallar con 'invalid humanize None', pero dio: {errs2:?}"
+    );
+
+    // 3. fit: 5
+    let mut raw3 = minimal_json();
+    raw3["background"] = json!({"type": "image", "src": "bg.png", "fit": 5});
+    let errs3 = schema::validate(&raw3);
+    assert!(
+        errs3.iter().any(|e| e.contains("background.fit: invalid 5")),
+        "fit: 5 debe fallar con 'background.fit: invalid 5', pero dio: {errs3:?}"
+    );
+
+    // 4. procedural name: null
+    let mut raw4 = minimal_json();
+    raw4["background"] = json!({
+        "type": "procedural", "name": null, "stops": [[0, "#000000"], [1, "#FFFFFF"]]
+    });
+    let errs4 = schema::validate(&raw4);
+    assert!(
+        errs4.iter().any(|e| e.contains("background.name: None is not a known generator")),
+        "procedural name: null debe fallar, pero dio: {errs4:?}"
+    );
+}
+
+#[test]
 fn test_rotate_must_be_a_quarter_turn() {
     let mut raw = minimal_json();
     raw["panel"] = json!({"rotate": 45, "brightness": 100, "fps": 1, "jpeg_quality": 82});
     let errs = schema::validate(&raw);
     assert!(errs.iter().any(|e| e.contains("rotate")));
 }
+
+#[test]
+fn test_validacion_panel_rotate_coincide_con_python() {
+    let mut raw = minimal_json();
+    for bad in [json!("180"), json!(45.5), json!(65716), json!(null)] {
+        raw["panel"]["rotate"] = bad.clone();
+        let errs = schema::validate(&raw);
+        assert!(
+            errs.iter().any(|e| e.contains("panel.rotate")),
+            "Se esperaba error para rotate={bad:?}, pero pasó: {errs:?}"
+        );
+    }
+
+    raw["panel"]["rotate"] = json!(180.0);
+    let errs = schema::validate(&raw);
+    assert_eq!(errs, Vec::<String>::new(), "180.0 debe ser válido");
+    let lay = schema::build(&raw).expect("180.0 debe construir sin error");
+    assert_eq!(lay.panel.rotate, 180, "180.0 debe construirse como 180");
+}
+
 
 #[test]
 fn test_brightness_and_quality_ranges() {
@@ -131,6 +310,66 @@ fn test_format_must_have_exactly_one_field() {
     assert!(fmt("{load}").iter().any(|e| e.contains("format")));
     assert!(fmt("{0!r:>{1}}").iter().any(|e| e.contains("format")));
 }
+
+#[test]
+fn test_formato_con_conversion_comportamiento_python() {
+    let fmt = |f: &str| {
+        schema::validate(&with_widget(json!({
+            "id": "w", "type": "text", "metric": "cpu.load", "x": 0, "y": 0,
+            "font": "mono-14", "color": "#FFFFFF", "format": f
+        })))
+    };
+    // En Python schema._check_format usa Formatter().parse(), el cual acepta
+    // especificadores de conversión de 1 caracter como {!x}, {!r}, {!s}, {!a}.
+    // Por ende Python no lo rechaza en la validación del schema.
+    assert_eq!(fmt("{!x}"), Vec::<String>::new());
+    assert_eq!(fmt("{!r}"), Vec::<String>::new());
+    assert_eq!(fmt("{!s}"), Vec::<String>::new());
+}
+
+#[test]
+fn test_mensajes_de_error_usan_comillas_simples_como_python() {
+    let mut raw = minimal_json();
+    raw["panel"]["bad_key"] = json!(1);
+    let errs = schema::validate(&raw);
+    assert!(
+        errs.contains(&"panel: unknown key 'bad_key'".to_string()),
+        "Se esperaba 'bad_key' con comillas simples, pero dio: {errs:?}"
+    );
+
+    let mut raw_font = minimal_json();
+    raw_font["fonts"]["mono-14"]["extra"] = json!(1);
+    let errs = schema::validate(&raw_font);
+    assert!(
+        errs.contains(&"fonts.mono-14: unknown key 'extra'".to_string()),
+        "Se esperaba 'extra' con comillas simples, pero dio: {errs:?}"
+    );
+
+    let mut raw_bg = minimal_json();
+    raw_bg["background"]["extra"] = json!(1);
+    let errs = schema::validate(&raw_bg);
+    assert!(
+        errs.contains(&"background: unknown key 'extra' for type='solid'".to_string()),
+        "Se esperaba comillas simples en unknown key de background, pero dio: {errs:?}"
+    );
+
+    let mut raw_w = minimal_json();
+    raw_w["widgets"][0]["extra"] = json!(1);
+    let errs = schema::validate(&raw_w);
+    assert!(
+        errs.contains(&"widget 'hdr': unknown key 'extra'".to_string()),
+        "Se esperaba 'extra' con comillas simples en widget, pero dio: {errs:?}"
+    );
+
+    let mut raw_font_alias = minimal_json();
+    raw_font_alias["widgets"][0]["font"] = json!("no_existe");
+    let errs = schema::validate(&raw_font_alias);
+    assert!(
+        errs.contains(&"widget 'hdr': unknown font alias 'no_existe'".to_string()),
+        "Se esperaba 'no_existe' con comillas simples, pero dio: {errs:?}"
+    );
+}
+
 
 #[test]
 fn test_rule_operator_must_be_a_comparator() {

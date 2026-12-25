@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::loader::LayoutError;
 use super::model::*;
 
@@ -196,6 +198,14 @@ fn is_num(v: Option<&serde_json::Value>) -> bool {
     }
 }
 
+fn py_str_repr(s: &str) -> String {
+    if s.contains('\'') && !s.contains('"') {
+        format!("\"{s}\"")
+    } else {
+        format!("'{s}'")
+    }
+}
+
 fn py_repr(v: Option<&serde_json::Value>) -> String {
     match v {
         None | Some(serde_json::Value::Null) => "None".to_string(),
@@ -232,8 +242,8 @@ fn check_color(errs: &mut Vec<String>, where_: &str, v: Option<&serde_json::Valu
 
 fn check_fallbacks(errs: &mut Vec<String>, alias: &str, v: Option<&serde_json::Value>) {
     let val = match v {
+        None | Some(serde_json::Value::Null) => return,
         Some(v) => v,
-        None => return,
     };
     let arr = match val.as_array() {
         Some(a) => a,
@@ -320,7 +330,7 @@ fn check_format(errs: &mut Vec<String>, where_: &str, v: Option<&serde_json::Val
     if fields.len() != 1 {
         errs.push(format!("{where_}: format {repr} must have exactly one field, it has {}", fields.len()));
     } else if fields[0] != "" && fields[0] != "0" {
-        errs.push(format!("{where_}: format {repr} cannot name the field ({:?}); use {{}} or {{0}}", fields[0]));
+        errs.push(format!("{where_}: format {repr} cannot name the field ({}); use {{}} or {{0}}", py_str_repr(fields[0])));
     }
 }
 
@@ -399,11 +409,17 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
     if !is_int(v) {
         errs.push("version: missing or not an integer".to_string());
     } else {
-        let ver = v.unwrap().as_i64().unwrap();
-        if ver > SUPPORTED_VERSION as i64 {
-            errs.push(format!("version {ver} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel"));
-        } else if ver < 1 {
-            errs.push(format!("invalid version {ver}"));
+        match v.and_then(|x| x.as_i64()) {
+            Some(ver) => {
+                if ver > SUPPORTED_VERSION as i64 {
+                    errs.push(format!("version {ver} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel"));
+                } else if ver < 1 {
+                    errs.push(format!("invalid version {ver}"));
+                }
+            }
+            None => {
+                errs.push(format!("version {} is newer than the supported one ({SUPPORTED_VERSION}); update VMax Panel", py_repr(v)));
+            }
         }
     }
 
@@ -419,9 +435,15 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
     if !is_int(w_val) || !is_int(h_val) {
         errs.push("designed_for: expected integer width and height".to_string());
     } else {
-        let w = w_val.unwrap().as_i64().unwrap();
-        let h = h_val.unwrap().as_i64().unwrap();
-        if w <= 0 || h <= 0 {
+        let w_pos = match w_val.and_then(|x| x.as_i64()) {
+            Some(w) => w > 0,
+            None => w_val.map_or(false, |x| x.as_u64().is_some()),
+        };
+        let h_pos = match h_val.and_then(|x| x.as_i64()) {
+            Some(h) => h > 0,
+            None => h_val.map_or(false, |x| x.as_u64().is_some()),
+        };
+        if !w_pos || !h_pos {
             errs.push("designed_for: width and height must be positive".to_string());
         }
     }
@@ -432,28 +454,43 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
         Some(p_obj) => {
             for k in p_obj.keys() {
                 if !PANEL_KEYS.contains(&k.as_str()) {
-                    errs.push(format!("panel: unknown key {k:?}"));
+                    errs.push(format!("panel: unknown key {}", py_str_repr(k)));
                 }
             }
-            let rot = p_obj.get("rotate").and_then(|v| v.as_i64()).unwrap_or(0);
-            if !ROTATIONS.contains(&(rot as u16)) {
+            let rot_valid = match p_obj.get("rotate") {
+                None => true,
+                Some(Value::Number(n)) => {
+                    if let Some(i) = n.as_i64() {
+                        i == 0 || i == 90 || i == 180 || i == 270
+                    } else if let Some(f) = n.as_f64() {
+                        (f == 0.0 || f == 90.0 || f == 180.0 || f == 270.0) && f.fract() == 0.0
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if !rot_valid {
                 errs.push(format!("panel.rotate: {} is invalid, expected 0, 90, 180 or 270", py_repr(p_obj.get("rotate"))));
             }
             let b = p_obj.get("brightness");
             if let Some(bv) = b {
-                if !is_int(Some(bv)) || !(0..=100).contains(&bv.as_i64().unwrap()) {
+                let in_range = bv.as_i64().map_or(false, |val| (0..=100).contains(&val));
+                if !is_int(Some(bv)) || !in_range {
                     errs.push(format!("panel.brightness: {} out of 0..100", py_repr(Some(bv))));
                 }
             }
             let f = p_obj.get("fps");
             if let Some(fv) = f {
-                if !is_num(Some(fv)) || fv.as_f64().unwrap() < 0.1 || fv.as_f64().unwrap() > MAX_FPS {
+                let in_range = fv.as_f64().map_or(false, |val| val >= 0.1 && val <= MAX_FPS);
+                if !is_num(Some(fv)) || !in_range {
                     errs.push(format!("panel.fps: {} out of 0.1..{MAX_FPS:.0} (the panel refreshes at {MAX_FPS:.0} Hz)", py_repr(Some(fv))));
                 }
             }
             let q = p_obj.get("jpeg_quality");
             if let Some(qv) = q {
-                if !is_int(Some(qv)) || !(30..=95).contains(&qv.as_i64().unwrap()) {
+                let in_range = qv.as_i64().map_or(false, |val| (30..=95).contains(&val));
+                if !is_int(Some(qv)) || !in_range {
                     errs.push(format!("panel.jpeg_quality: {} out of 30..95", py_repr(Some(qv))));
                 }
             }
@@ -482,12 +519,19 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                             errs.push(format!("fonts.{alias}: family is missing"));
                         }
                         let size_val = s_obj.get("size");
-                        if !is_int(size_val) || size_val.unwrap().as_i64().unwrap() <= 0 {
+                        let is_pos_int = match size_val {
+                            Some(v) => match v.as_i64() {
+                                Some(i) => i > 0,
+                                None => v.as_u64().map_or(false, |u| u > 0),
+                            },
+                            None => false,
+                        };
+                        if !is_pos_int {
                             errs.push(format!("fonts.{alias}: size must be a positive integer"));
                         }
                         for k in s_obj.keys() {
                             if !FONT_KEYS.contains(&k.as_str()) {
-                                errs.push(format!("fonts.{alias}: unknown key {k:?}"));
+                                errs.push(format!("fonts.{alias}: unknown key {}", py_str_repr(k)));
                             }
                         }
                         check_fallbacks(&mut errs, alias, s_obj.get("fallbacks"));
@@ -520,7 +564,7 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
         };
         for k in bg_obj.keys() {
             if !allowed_keys.contains(&k.as_str()) {
-                errs.push(format!("background: unknown key {k:?} for type={t:?}"));
+                errs.push(format!("background: unknown key {} for type={}", py_str_repr(k), py_str_repr(t)));
             }
         }
 
@@ -543,8 +587,12 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                 }
             }
             "procedural" => {
-                let name = bg_obj.get("name").and_then(|v| v.as_str()).unwrap_or("scroll");
-                if !PROCEDURALES.contains(&name) {
+                let name_valid = match bg_obj.get("name") {
+                    None => true,
+                    Some(Value::String(s)) => PROCEDURALES.contains(&s.as_str()),
+                    _ => false,
+                };
+                if !name_valid {
                     errs.push(format!("background.name: {} is not a known generator, expected one of ['pulse', 'scroll']", py_repr(bg_obj.get("name"))));
                 }
                 match bg_obj.get("stops").and_then(|v| v.as_array()) {
@@ -556,12 +604,14 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                     }
                 }
                 if let Some(spd) = bg_obj.get("speed") {
-                    if !is_num(Some(spd)) || spd.as_f64().unwrap() < 0.0 {
+                    let valid = spd.as_f64().map_or(false, |val| val >= 0.0);
+                    if !is_num(Some(spd)) || !valid {
                         errs.push(format!("background.speed: {} is invalid, expected a number >= 0", py_repr(Some(spd))));
                     }
                 }
                 if let Some(per) = bg_obj.get("period") {
-                    if !is_num(Some(per)) || per.as_f64().unwrap() <= 0.0 {
+                    let valid = per.as_f64().map_or(false, |val| val > 0.0);
+                    if !is_num(Some(per)) || !valid {
                         errs.push(format!("background.period: {} is invalid, expected a number > 0", py_repr(Some(per))));
                     }
                 }
@@ -571,13 +621,18 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                 if src_str.and_then(safe_asset_path).is_none() {
                     errs.push(format!("background.src: invalid path, or outside the assets directory: {}", py_repr(bg_obj.get("src"))));
                 }
-                let fit = bg_obj.get("fit").and_then(|v| v.as_str()).unwrap_or("cover");
-                if !FITS.contains(&fit) {
+                let fit_valid = match bg_obj.get("fit") {
+                    None => true,
+                    Some(Value::String(s)) => FITS.contains(&s.as_str()),
+                    _ => false,
+                };
+                if !fit_valid {
                     errs.push(format!("background.fit: invalid {}", py_repr(bg_obj.get("fit"))));
                 }
                 let fps_val = bg_obj.get("fps");
                 if let Some(fv) = fps_val {
-                    if !is_num(Some(fv)) || fv.as_f64().unwrap() < 0.1 || fv.as_f64().unwrap() > MAX_FPS {
+                    let valid = fv.as_f64().map_or(false, |val| val >= 0.1 && val <= MAX_FPS);
+                    if !is_num(Some(fv)) || !valid {
                         errs.push(format!("background.fps: {} out of 0.1..{MAX_FPS:.0} (the panel refreshes at {MAX_FPS:.0} Hz)", py_repr(Some(fv))));
                     }
                 }
@@ -663,7 +718,7 @@ fn validate_widget(
 
     for k in obj.keys() {
         if !allowed_keys.contains(&k.as_str()) {
-            errs.push(format!("{where_}: unknown key {k:?}"));
+            errs.push(format!("{where_}: unknown key {}", py_str_repr(k)));
         }
     }
 
@@ -673,11 +728,13 @@ fn validate_widget(
         }
     }
 
-    if required_keys.contains(&"metric") {
-        if let Some(m_val) = obj.get("metric").and_then(|v| v.as_str()) {
-            if !is_metric(m_val) {
-                errs.push(format!("{where_}: unknown metric {m_val:?}"));
-            }
+    if required_keys.contains(&"metric") && obj.contains_key("metric") {
+        let is_ok = match obj.get("metric") {
+            Some(Value::String(s)) => is_metric(s),
+            _ => false,
+        };
+        if !is_ok {
+            errs.push(format!("{where_}: unknown metric {}", py_repr(obj.get("metric"))));
         }
     }
 
@@ -685,7 +742,7 @@ fn validate_widget(
         match obj.get("font") {
             Some(serde_json::Value::String(f_str)) => {
                 if !fonts.contains(f_str) {
-                    errs.push(format!("{where_}: unknown font alias {f_str:?}"));
+                    errs.push(format!("{where_}: unknown font alias {}", py_str_repr(f_str)));
                 }
             }
             Some(other) => {
@@ -716,13 +773,20 @@ fn validate_widget(
 
     if t_str == "text" {
         let humanize_val = obj.get("humanize");
-        let humanize_mode = humanize_val.and_then(|v| v.as_str()).unwrap_or("none");
-        if !HUMANIZE_MODES.contains(&humanize_mode) {
+        let humanize_valid = match humanize_val {
+            None => true,
+            Some(Value::String(s)) => HUMANIZE_MODES.contains(&s.as_str()),
+            _ => false,
+        };
+        if !humanize_valid {
             errs.push(format!("{where_}: invalid humanize {}, expected one of ['bytes', 'duration', 'none', 'rate']", py_repr(humanize_val)));
-        } else if humanize_mode != "none" {
-            if let Some(fmt_str) = obj.get("format").and_then(|v| v.as_str()) {
-                if fmt_str != "{}" && fmt_str != "{0}" {
-                    errs.push(format!("{where_}: format {fmt_str:?} has no effect with humanize={humanize_mode:?}; use '{{}}' or drop humanize"));
+        } else {
+            let humanize_mode = humanize_val.and_then(|v| v.as_str()).unwrap_or("none");
+            if humanize_mode != "none" {
+                if let Some(fmt_str) = obj.get("format").and_then(|v| v.as_str()) {
+                    if fmt_str != "{}" && fmt_str != "{0}" {
+                        errs.push(format!("{where_}: format {} has no effect with humanize={}; use '{{}}' or drop humanize", py_str_repr(fmt_str), py_str_repr(humanize_mode)));
+                    }
                 }
             }
         }
@@ -731,17 +795,21 @@ fn validate_widget(
             check_format(errs, &where_, obj.get("format"));
         }
 
-        if let Some(rules) = obj.get("rules").and_then(|v| v.as_array()) {
-            for (j, r) in rules.iter().enumerate() {
-                if parse_rule(r).is_none() {
-                    let when_repr = match r.as_object() {
-                        Some(ro) => py_repr(ro.get("when")),
-                        None => py_repr(Some(r)),
-                    };
-                    errs.push(format!("{where_}: invalid rules[{j}].when {when_repr}; expected a comparison like '> 85'"));
-                } else if let Some(ro) = r.as_object() {
-                    check_color(errs, &format!("{where_} rules[{j}]"), ro.get("color"));
-                }
+        let rules_list: Vec<Value> = match obj.get("rules") {
+            Some(Value::Array(arr)) => arr.clone(),
+            Some(Value::String(s)) => s.chars().map(|c| Value::String(c.to_string())).collect(),
+            Some(Value::Object(map)) => map.keys().map(|k| Value::String(k.clone())).collect(),
+            _ => Vec::new(),
+        };
+        for (j, r) in rules_list.iter().enumerate() {
+            if parse_rule(r).is_none() {
+                let when_repr = match r.as_object() {
+                    Some(ro) => py_repr(ro.get("when")),
+                    None => py_repr(Some(r)),
+                };
+                errs.push(format!("{where_}: invalid rules[{j}].when {when_repr}; expected a comparison like '> 85'"));
+            } else if let Some(ro) = r.as_object() {
+                check_color(errs, &format!("{where_} rules[{j}]"), ro.get("color"));
             }
         }
     }
@@ -754,7 +822,11 @@ fn validate_widget(
         }
         let sw = obj.get("stroke_width");
         if let Some(sw_val) = sw {
-            if !is_int(Some(sw_val)) || sw_val.as_i64().unwrap() < 1 {
+            let is_ge_1 = match sw_val.as_i64() {
+                Some(i) => i >= 1,
+                None => sw_val.as_u64().map_or(false, |u| u >= 1),
+            };
+            if !is_int(Some(sw_val)) || !is_ge_1 {
                 errs.push(format!("{where_}: stroke_width must be an integer >= 1, it is {}", py_repr(Some(sw_val))));
             }
         }
@@ -793,15 +865,19 @@ fn validate_widget(
     }
 
     if let Some(smp) = obj.get("samples") {
-        if is_int(Some(smp)) && smp.as_i64().unwrap() < 1 {
-            errs.push(format!("{where_}: samples must be >= 1, it is {}", smp.as_i64().unwrap()));
+        let is_lt_1 = match smp.as_i64() {
+            Some(i) => i < 1,
+            None => !smp.as_u64().map_or(false, |u| u >= 1),
+        };
+        if is_int(Some(smp)) && is_lt_1 {
+            errs.push(format!("{where_}: samples must be >= 1, it is {}", py_repr(Some(smp))));
         }
     }
 
     if t_str == "image" {
         if let Some(src_str) = obj.get("src").and_then(|v| v.as_str()) {
             if safe_asset_path(src_str).is_none() {
-                errs.push(format!("{where_}: src is invalid or outside the assets directory: {src_str:?}"));
+                errs.push(format!("{where_}: src is invalid or outside the assets directory: {}", py_str_repr(src_str)));
             }
         }
     }
@@ -821,7 +897,12 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
             let s = spec.as_object().unwrap();
             let family = s.get("family").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let size = s.get("size").and_then(|v| v.as_u64()).unwrap_or(14) as u32;
-            let bold = s.get("bold").and_then(|v| v.as_bool()).unwrap_or(false);
+            let bold = match s.get("bold") {
+                Some(Value::Bool(b)) => *b,
+                Some(Value::Number(n)) => n.as_i64().map_or(false, |i| i != 0) || n.as_f64().map_or(false, |f| f != 0.0),
+                Some(Value::String(st)) => !st.is_empty(),
+                _ => false,
+            };
             let fallbacks = s
                 .get("fallbacks")
                 .and_then(|v| v.as_array())
@@ -849,7 +930,11 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
                 .collect()
         })
         .unwrap_or_default();
-    let bg_angle = bgr.get("angle").and_then(|v| v.as_f64()).unwrap_or(90.0);
+    let bg_angle = match bgr.get("angle") {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(90.0),
+        Some(Value::String(st)) => st.trim().parse::<f64>().unwrap_or(90.0),
+        _ => 90.0,
+    };
     let bg_src = bgr.get("src").and_then(|v| v.as_str()).and_then(safe_asset_path);
     let bg_fit = bgr.get("fit").and_then(|v| v.as_str()).unwrap_or("cover").to_string();
     let bg_name = bgr.get("name").and_then(|v| v.as_str()).unwrap_or("scroll").to_string();
@@ -1023,7 +1108,9 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
 
     let p = map.get("panel").unwrap().as_object().unwrap();
     let panel = PanelCfg {
-        rotate: p.get("rotate").and_then(|v| v.as_u64()).unwrap_or(0) as u16,
+        rotate: p.get("rotate").and_then(|v| {
+            v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))
+        }).unwrap_or(0) as u16,
         brightness: p.get("brightness").and_then(|v| v.as_u64()).unwrap_or(100) as u8,
         fps: p.get("fps").and_then(|v| v.as_f64()).unwrap_or(1.0),
         jpeg_quality: p.get("jpeg_quality").and_then(|v| v.as_u64()).unwrap_or(82) as u8,
