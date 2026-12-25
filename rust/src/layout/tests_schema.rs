@@ -100,6 +100,50 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_tipos_invalidos_y_valores_por_defecto() {
+    // 1. metric: 5
+    let raw1 = with_widget(json!({
+        "id": "t", "type": "text", "metric": 5, "font": "mono-14", "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0
+    }));
+    let errs1 = schema::validate(&raw1);
+    assert!(
+        errs1.iter().any(|e| e.contains("unknown metric 5")),
+        "metric 5 debe fallar con 'unknown metric 5', pero dio: {errs1:?}"
+    );
+
+    // 2. humanize: null
+    let raw2 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14", "x": 0, "y": 0,
+        "humanize": null
+    }));
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        errs2.iter().any(|e| e.contains("invalid humanize None")),
+        "humanize: null debe fallar con 'invalid humanize None', pero dio: {errs2:?}"
+    );
+
+    // 3. fit: 5
+    let mut raw3 = minimal_json();
+    raw3["background"] = json!({"type": "image", "src": "bg.png", "fit": 5});
+    let errs3 = schema::validate(&raw3);
+    assert!(
+        errs3.iter().any(|e| e.contains("background.fit: invalid 5")),
+        "fit: 5 debe fallar con 'background.fit: invalid 5', pero dio: {errs3:?}"
+    );
+
+    // 4. procedural name: null
+    let mut raw4 = minimal_json();
+    raw4["background"] = json!({
+        "type": "procedural", "name": null, "stops": [[0, "#000000"], [1, "#FFFFFF"]]
+    });
+    let errs4 = schema::validate(&raw4);
+    assert!(
+        errs4.iter().any(|e| e.contains("background.name: None is not a known generator")),
+        "procedural name: null debe fallar, pero dio: {errs4:?}"
+    );
+}
+
+#[test]
 fn test_rotate_must_be_a_quarter_turn() {
     let mut raw = minimal_json();
     raw["panel"] = json!({"rotate": 45, "brightness": 100, "fps": 1, "jpeg_quality": 82});

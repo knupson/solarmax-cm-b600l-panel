@@ -557,8 +557,12 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                 }
             }
             "procedural" => {
-                let name = bg_obj.get("name").and_then(|v| v.as_str()).unwrap_or("scroll");
-                if !PROCEDURALES.contains(&name) {
+                let name_valid = match bg_obj.get("name") {
+                    None => true,
+                    Some(Value::String(s)) => PROCEDURALES.contains(&s.as_str()),
+                    _ => false,
+                };
+                if !name_valid {
                     errs.push(format!("background.name: {} is not a known generator, expected one of ['pulse', 'scroll']", py_repr(bg_obj.get("name"))));
                 }
                 match bg_obj.get("stops").and_then(|v| v.as_array()) {
@@ -585,8 +589,12 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
                 if src_str.and_then(safe_asset_path).is_none() {
                     errs.push(format!("background.src: invalid path, or outside the assets directory: {}", py_repr(bg_obj.get("src"))));
                 }
-                let fit = bg_obj.get("fit").and_then(|v| v.as_str()).unwrap_or("cover");
-                if !FITS.contains(&fit) {
+                let fit_valid = match bg_obj.get("fit") {
+                    None => true,
+                    Some(Value::String(s)) => FITS.contains(&s.as_str()),
+                    _ => false,
+                };
+                if !fit_valid {
                     errs.push(format!("background.fit: invalid {}", py_repr(bg_obj.get("fit"))));
                 }
                 let fps_val = bg_obj.get("fps");
@@ -687,11 +695,13 @@ fn validate_widget(
         }
     }
 
-    if required_keys.contains(&"metric") {
-        if let Some(m_val) = obj.get("metric").and_then(|v| v.as_str()) {
-            if !is_metric(m_val) {
-                errs.push(format!("{where_}: unknown metric {m_val:?}"));
-            }
+    if required_keys.contains(&"metric") && obj.contains_key("metric") {
+        let is_ok = match obj.get("metric") {
+            Some(Value::String(s)) => is_metric(s),
+            _ => false,
+        };
+        if !is_ok {
+            errs.push(format!("{where_}: unknown metric {}", py_repr(obj.get("metric"))));
         }
     }
 
@@ -730,13 +740,20 @@ fn validate_widget(
 
     if t_str == "text" {
         let humanize_val = obj.get("humanize");
-        let humanize_mode = humanize_val.and_then(|v| v.as_str()).unwrap_or("none");
-        if !HUMANIZE_MODES.contains(&humanize_mode) {
+        let humanize_valid = match humanize_val {
+            None => true,
+            Some(Value::String(s)) => HUMANIZE_MODES.contains(&s.as_str()),
+            _ => false,
+        };
+        if !humanize_valid {
             errs.push(format!("{where_}: invalid humanize {}, expected one of ['bytes', 'duration', 'none', 'rate']", py_repr(humanize_val)));
-        } else if humanize_mode != "none" {
-            if let Some(fmt_str) = obj.get("format").and_then(|v| v.as_str()) {
-                if fmt_str != "{}" && fmt_str != "{0}" {
-                    errs.push(format!("{where_}: format {fmt_str:?} has no effect with humanize={humanize_mode:?}; use '{{}}' or drop humanize"));
+        } else {
+            let humanize_mode = humanize_val.and_then(|v| v.as_str()).unwrap_or("none");
+            if humanize_mode != "none" {
+                if let Some(fmt_str) = obj.get("format").and_then(|v| v.as_str()) {
+                    if fmt_str != "{}" && fmt_str != "{0}" {
+                        errs.push(format!("{where_}: format {fmt_str:?} has no effect with humanize={humanize_mode:?}; use '{{}}' or drop humanize"));
+                    }
                 }
             }
         }
