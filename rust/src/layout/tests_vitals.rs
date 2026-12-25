@@ -87,17 +87,63 @@ fn test_profile_uses_no_vendor_artwork() {
 
 #[test]
 fn test_frame_matches_the_golden_image() {
-    // no aplica: corresponde a Task 6 (render/renderer)
+    let frame = vitals_frame(&vitals_sample());
+    let golden = image::open(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frames-python/vitals.png"),
+    ).unwrap().to_rgb8();
+    assert_eq!((frame.width(), frame.height()), golden.dimensions());
+    let mut total = [0_u64; 3];
+    for (a, b) in frame.pixels().iter().zip(golden.pixels()) {
+        let a = a.demultiply();
+        let a = [a.red(), a.green(), a.blue()];
+        for c in 0..3 {
+            total[c] += a[c].abs_diff(b[c]) as u64;
+        }
+    }
+    // Se acepta paridad visual: swash y FreeType no producen los mismos píxeles.
+    assert!(total.iter().all(|n| *n as f64 / (320.0 * 1480.0) <= 15.0));
 }
 
 #[test]
 fn test_unavailable_metrics_render_as_dashes_not_crashes() {
-    // no aplica: corresponde a Task 6 (render/renderer)
+    let mut sample = vitals_sample();
+    sample.remove("cpu.temp");
+    sample.remove("gpu.hotspot");
+    let frame = vitals_frame(&sample);
+    assert_eq!((frame.width(), frame.height()), (320, 1480));
 }
 
 #[test]
 fn test_end_to_end_frame_fits_the_panel_protocol() {
-    // no aplica: corresponde a Task 6 (render/renderer y transporte)
+    let layout = load(vitals_path()).unwrap();
+    let data = crate::render::renderer::to_jpeg(
+        &vitals_frame(&vitals_sample()), layout.panel.rotate, layout.panel.jpeg_quality,
+    );
+    assert!(data.starts_with(&[255, 216, 255]) && data.ends_with(&[255, 217]));
+    assert!(data.len() < 200_000);
+}
+
+fn vitals_sample() -> crate::metrics::Sample {
+    use crate::metrics::Value;
+    let sample: serde_json::Value = serde_json::from_str(
+        include_str!("../../tests/fixtures/frame-sample.json"),
+    ).unwrap();
+    sample.as_object().unwrap().iter().map(|(k, v)| {
+        let value = if let Some(n) = v.as_f64() {
+            Value::Num(n)
+        } else {
+            Value::Text(v.as_str().unwrap().into())
+        };
+        (k.clone(), value)
+    }).collect()
+}
+fn vitals_frame(sample: &crate::metrics::Sample) -> tiny_skia::Pixmap {
+    use crate::render::{fonts::FontResolver, renderer::{Renderer, History}};
+    let anchor = crate::paths::Anchor::at(
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+    );
+    Renderer::new(load(vitals_path()).unwrap(), FontResolver::new(vec![]), &anchor)
+        .frame(sample, &History::default(), 0.0)
 }
 
 #[test]
