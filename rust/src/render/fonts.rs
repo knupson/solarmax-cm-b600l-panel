@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::layout::model::Font;
 
@@ -133,16 +133,6 @@ fn nombres(data: &[u8], index: u32) -> (Option<String>, String) {
     (primero(familias), primero(estilos).unwrap_or_default())
 }
 
-/// Si la cara se puede leer y trae las tablas sin las que no hay ni medidas ni glifos.
-fn abre(cara: &Cara) -> bool {
-    std::fs::read(&cara.path).is_ok_and(|data| {
-        swash::FontRef::from_index(&data, cara.index as usize).is_some()
-            && [b"head", b"hhea", b"hmtx", b"cmap"]
-                .iter()
-                .all(|tag| tabla(&data, cara.index, tag).is_some())
-    })
-}
-
 /// Archivo de fuente y la cara (face index) en su interior.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cara {
@@ -160,33 +150,43 @@ impl Cara {
 
     /// Obtiene el nombre de familia y estilo de la fuente leyendo su tabla de nombres.
     pub fn get_name(&self) -> (String, String) {
-        let (family, style) = std::fs::read(&self.path)
-            .ok()
-            .map(|data| nombres(&data, self.index))
-            .unwrap_or_default();
-        (family.unwrap_or_else(|| stem_de(&self.path)), style)
+        let data = std::fs::read(&self.path).unwrap_or_default();
+        self.nombre_en(&data)
     }
 
     /// Calcula el ancho de avance horizontal de una cadena para el tamaño indicado.
     pub fn get_length(&self, text: &str, size: f32) -> f32 {
-        if let Ok(data) = std::fs::read(&self.path) {
-            if let Some(font) = swash::FontRef::from_index(&data, self.index as usize) {
-                let charmap = font.charmap();
-                let metrics = font.metrics(&[]);
-                let upem = metrics.units_per_em as f32;
-                if upem > 0.0 {
-                    let scale = size / upem;
-                    let glyph_metrics = font.glyph_metrics(&[]);
-                    let mut total = 0.0f32;
-                    for ch in text.chars() {
-                        let gid = charmap.map(ch);
-                        total += glyph_metrics.advance_width(gid) * scale;
-                    }
-                    return total;
-                }
-            }
+        std::fs::read(&self.path).map_or(0.0, |data| self.largo_en(&data, text, size))
+    }
+
+    fn nombre_en(&self, data: &[u8]) -> (String, String) {
+        let (family, style) = nombres(data, self.index);
+        (family.unwrap_or_else(|| stem_de(&self.path)), style)
+    }
+
+    /// Igual que `font.getlength` de Pillow sin raqm: suma, sin kerning, el avance de cada
+    /// glifo redondeado a píxel entero con la aritmética 16.16 / 26.6 de FreeType.
+    fn largo_en(&self, data: &[u8], text: &str, size: f32) -> f32 {
+        let Some(font) = swash::FontRef::from_index(data, self.index as usize) else {
+            return 0.0;
+        };
+        let upem = i64::from(font.metrics(&[]).units_per_em);
+        if upem == 0 {
+            return 0.0;
         }
-        0.0
+        let size = size.round().max(1.0) as i64;
+        let scale = (((size * 64) << 16) + upem / 2) / upem;
+        let charmap = font.charmap();
+        let glyphs = font.glyph_metrics(&[]);
+        let total: i64 = text
+            .chars()
+            .map(|ch| {
+                let units = glyphs.advance_width(charmap.map(ch)) as i64;
+                let adv26_6 = (units * scale + 0x8000) >> 16;
+                (adv26_6 + 32) >> 6
+            })
+            .sum();
+        total as f32
     }
 }
 
@@ -196,15 +196,31 @@ pub struct Resolved {
     pub cara: Cara,
     pub size: f32,
     pub substituted: Option<String>,
+    data: FontData,
+}
+
+/// Bytes del archivo de fuente, compartidos entre todos los tamaños que lo usan.
+#[derive(Clone, PartialEq)]
+struct FontData(Arc<Vec<u8>>);
+
+impl std::fmt::Debug for FontData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontData({} bytes)", self.0.len())
+    }
 }
 
 impl Resolved {
     pub fn get_name(&self) -> (String, String) {
-        self.cara.get_name()
+        self.cara.nombre_en(&self.data.0)
     }
 
     pub fn get_length(&self, text: &str) -> f32 {
-        self.cara.get_length(text, self.size)
+        self.cara.largo_en(&self.data.0, text, self.size)
+    }
+
+    /// El archivo completo de la fuente, ya en memoria; `cara.index` dice qué cara usar.
+    pub fn data(&self) -> Arc<Vec<u8>> {
+        self.data.0.clone()
     }
 }
 
@@ -227,6 +243,7 @@ pub struct FontResolver {
     bundled_dirs: Vec<PathBuf>,
     index: Mutex<Option<HashMap<String, HashMap<String, Cara>>>>,
     cache: Mutex<HashMap<(String, u32, bool), Resolved>>,
+    archivos: Mutex<HashMap<PathBuf, Arc<Vec<u8>>>>,
     missing: Mutex<Vec<String>>,
     substitutions: Mutex<HashMap<String, String>>,
     unreadable_dirs: Mutex<HashSet<PathBuf>>,
@@ -279,6 +296,7 @@ impl FontResolver {
             bundled_dirs,
             index: Mutex::new(None),
             cache: Mutex::new(HashMap::new()),
+            archivos: Mutex::new(HashMap::new()),
             missing: Mutex::new(Vec::new()),
             substitutions: Mutex::new(HashMap::new()),
             unreadable_dirs: Mutex::new(HashSet::new()),
@@ -402,13 +420,14 @@ impl FontResolver {
 
         let (elegida, substituted) = self.pick_cara(font);
         // Se abre de verdad: el archivo pudo romperse o desaparecer después de indexar.
-        let cara = elegida
-            .filter(abre)
+        let (cara, data) = elegida
+            .and_then(|c| self.abrir(c))
             .unwrap_or_else(|| self.ultimo_recurso());
         let resolved = Resolved {
             cara,
             size,
             substituted,
+            data: FontData(data),
         };
 
         self.cache.lock().unwrap().insert(key, resolved.clone());
@@ -432,16 +451,31 @@ impl FontResolver {
         (self.first_bundled().or_else(|| self.any_system_mono()), None)
     }
 
+    /// Lee la cara si se puede abrir y trae las tablas sin las que no hay ni medidas ni
+    /// glifos. Los bytes quedan en memoria: medir texto no vuelve al disco.
+    fn abrir(&self, cara: Cara) -> Option<(Cara, Arc<Vec<u8>>)> {
+        let mut archivos = self.archivos.lock().unwrap();
+        let data = match archivos.get(&cara.path) {
+            Some(data) => data.clone(),
+            None => Arc::new(std::fs::read(&cara.path).ok()?),
+        };
+        swash::FontRef::from_index(&data, cara.index as usize)?;
+        for tag in [b"head", b"hhea", b"hmtx", b"cmap"] {
+            tabla(&data, cara.index, tag)?;
+        }
+        archivos.insert(cara.path.clone(), data.clone());
+        Some((cara, data))
+    }
+
     /// Lo que se usa cuando la cara elegida no abre. Pillow tiene una fuente embebida
     /// (Aileron); acá va la primera de Windows que abra.
-    fn ultimo_recurso(&self) -> Cara {
+    fn ultimo_recurso(&self) -> (Cara, Arc<Vec<u8>>) {
         let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
         let fonts = PathBuf::from(windir).join("Fonts");
         ["segoeui.ttf", "arial.ttf", "tahoma.ttf"]
             .iter()
-            .map(|f| Cara::new(fonts.join(f), 0))
-            .find(abre)
-            .unwrap_or_else(|| Cara::new(fonts.join("segoeui.ttf"), 0))
+            .find_map(|f| self.abrir(Cara::new(fonts.join(f), 0)))
+            .unwrap_or_else(|| (Cara::new(fonts.join("segoeui.ttf"), 0), Arc::default()))
     }
 
     fn cara_de(&self, family: &str, bold: bool) -> Option<Cara> {

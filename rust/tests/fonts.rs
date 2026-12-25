@@ -369,3 +369,46 @@ fn test_typographic_names_win_over_the_legacy_ones() {
     let cara = Cara::new(win_fonts_dir().join("segoeuil.ttf"), 0);
     assert_eq!(cara.get_name(), ("Segoe UI".to_string(), "Light".to_string()));
 }
+
+// font.getlength("CPU 58 °C") de Pillow 13 (FreeType con hinting, sin raqm).
+#[test]
+fn test_get_length_matches_pillow_getlength() {
+    let casos: [(&str, u32, f32); 9] = [
+        ("consola.ttf", 14, 72.0),
+        ("consola.ttf", 28, 135.0),
+        ("consola.ttf", 72, 360.0),
+        ("segoeui.ttf", 14, 65.0),
+        ("segoeui.ttf", 28, 126.0),
+        ("segoeui.ttf", 72, 324.0),
+        ("framdcn.ttf", 14, 56.0),
+        ("framdcn.ttf", 28, 111.0),
+        ("framdcn.ttf", 72, 288.0),
+    ];
+    for (archivo, size, esperado) in casos {
+        if !has_win_font(archivo) {
+            eprintln!("skip: {archivo} no presente");
+            continue;
+        }
+        let cara = Cara::new(win_fonts_dir().join(archivo), 0);
+        assert_eq!(cara.get_length("CPU 58 °C", size as f32), esperado, "{archivo} {size}");
+    }
+}
+
+#[test]
+fn test_resolved_face_keeps_the_file_in_memory() {
+    let tmp_dir = std::env::temp_dir().join("vmaxpanel_test_cache_bytes");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let copia = tmp_dir.join("copia.ttf");
+    std::fs::copy(win_fonts_dir().join("consola.ttf"), &copia).unwrap();
+    let r = FontResolver::new(vec![tmp_dir.clone()]);
+    let f = r.resolve(&Font::new("Consolas", 28, false, vec![]), 1.0);
+    let otro = r.resolve(&Font::new("Consolas", 14, false, vec![]), 1.0);
+    assert_eq!(f.cara.path, copia);
+    std::fs::remove_file(&copia).unwrap();
+
+    assert_eq!(f.get_length("CPU 58 °C"), 135.0);
+    assert_eq!(f.get_name().0, "Consolas");
+    // Los dos tamaños comparten los mismos bytes.
+    assert!(std::sync::Arc::ptr_eq(&f.data(), &otro.data()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
