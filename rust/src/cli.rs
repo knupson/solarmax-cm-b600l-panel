@@ -229,7 +229,7 @@ pub struct Env {
     pub registro: RegistroFactory,
     pub link: Box<dyn Fn(Option<&str>) -> PortFactory>,
     pub instancia: Box<dyn Fn() -> Result<Guard, YaCorre>>,
-    // Los enchufan las Tasks 13 y 14.
+    // El editor lo enchufa la Task 14.
     pub bandeja: Lanzador,
     pub editor: Lanzador,
 }
@@ -237,6 +237,7 @@ pub struct Env {
 impl Env {
     pub fn real(anchor: Anchor) -> Env {
         let script = anchor.sidecar_script();
+        let raiz = anchor.clone();
         Env {
             anchor,
             out: Box::new(io::stdout()),
@@ -258,10 +259,7 @@ impl Env {
                 Arc::new(move || PanelLink::autodetect(port.as_deref()))
             }),
             instancia: Box::new(crate::engine::adquirir_instancia_unica),
-            bandeja: Box::new(|_| {
-                eprintln!("la bandeja todavía no está portada a Rust");
-                2
-            }),
+            bandeja: Box::new(move |args| crate::tray::desde_cli(&raiz, args)),
             editor: Box::new(|_| {
                 eprintln!("el editor todavía no está portado a Rust");
                 2

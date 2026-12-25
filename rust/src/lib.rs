@@ -13,3 +13,4 @@ pub mod bundle;
 pub mod install;
 pub mod transport;
 pub mod engine;
+pub mod tray;

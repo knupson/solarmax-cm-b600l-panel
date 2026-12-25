@@ -79,7 +79,7 @@ fn resolver(path: &Path) -> String {
 }
 
 // En Windows `Path` de Python compara sin distinguir mayúsculas.
-fn misma_ruta(a: &Path, b: &Path) -> bool {
+pub(crate) fn misma_ruta(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         let n = |p: &Path| -> Vec<String> {
             p.components()
