@@ -150,7 +150,7 @@ fn test_psutil_load_percentages_are_rounded_to_one_decimal() {
 }
 
 
-// no aplica: test_the_cim_query_decodes_as_utf8_and_not_the_ansi_codepage; necesita wmi_provider de Task 10.
+// test_the_cim_query_decodes_as_utf8_and_not_the_ansi_codepage está en tests/wmi_provider.rs.
 
 #[test]
 fn msr_provider_probes_false_y_explica_por_que() {
