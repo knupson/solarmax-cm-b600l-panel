@@ -308,3 +308,19 @@ fn test_vanished_adapter_serves_absent_rate_none() {
     assert!(second.contains_key("net.ethernet.down"));
 }
 
+#[test]
+fn test_real_sysinfo_provider_net_keys() {
+    let mut p = SysinfoProvider::new();
+    let sample = p.read();
+    let mut keys: Vec<String> = sample
+        .keys()
+        .filter(|k| k.starts_with("net."))
+        .cloned()
+        .collect();
+    keys.sort();
+    println!("RUST_NET_KEYS: {:?}", keys);
+    assert!(keys.contains(&"net.down".to_string()));
+    assert!(keys.contains(&"net.up".to_string()));
+    assert!(keys.contains(&"net.name".to_string()));
+}
+
