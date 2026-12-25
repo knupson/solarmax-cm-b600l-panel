@@ -229,7 +229,6 @@ pub struct Env {
     pub registro: RegistroFactory,
     pub link: Box<dyn Fn(Option<&str>) -> PortFactory>,
     pub instancia: Box<dyn Fn() -> Result<Guard, YaCorre>>,
-    // El editor lo enchufa la Task 14.
     pub bandeja: Lanzador,
     pub editor: Lanzador,
 }
@@ -238,6 +237,7 @@ impl Env {
     pub fn real(anchor: Anchor) -> Env {
         let script = anchor.sidecar_script();
         let raiz = anchor.clone();
+        let para_editor = anchor.clone();
         Env {
             anchor,
             out: Box::new(io::stdout()),
@@ -260,10 +260,7 @@ impl Env {
             }),
             instancia: Box::new(crate::engine::adquirir_instancia_unica),
             bandeja: Box::new(move |args| crate::tray::desde_cli(&raiz, args)),
-            editor: Box::new(|_| {
-                eprintln!("el editor todavía no está portado a Rust");
-                2
-            }),
+            editor: Box::new(move |a| crate::editor::run(a, &para_editor)),
         }
     }
 }

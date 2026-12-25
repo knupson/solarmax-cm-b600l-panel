@@ -87,6 +87,39 @@ fn premultiply(dst: &mut [u8], rgb: [u8; 3], a: u8) {
     dst[3] = a;
 }
 
+/// Ancho y alto de la tinta de `text`, con la misma geometría que `draw`. Para las cajas
+/// del editor (`getbbox` de Pillow).
+pub fn ink_size(font: &Resolved, text: &str) -> Option<(i32, i32)> {
+    let data = font.data();
+    let face = swash::FontRef::from_index(&data, font.cara.index as usize)?;
+    let glyphs = face.glyph_metrics(&[]).scale(font.size);
+    let charmap = face.charmap();
+    let mut context = ScaleContext::new();
+    let mut scaler = context.builder(face).size(font.size).hint(true).build();
+    let mut pen = 0.0_f32;
+    let mut caja: Option<(i32, i32, i32, i32)> = None;
+    for ch in text.chars() {
+        let id = charmap.map(ch);
+        if let Some(mask) = Render::new(&[Source::Outline])
+            .format(swash::zeno::Format::Alpha)
+            .render(&mut scaler, id)
+        {
+            let p = mask.placement;
+            if p.width > 0 && p.height > 0 {
+                let x0 = pen.round() as i32 + p.left;
+                let y0 = -p.top;
+                let (x1, y1) = (x0 + p.width as i32, y0 + p.height as i32);
+                caja = Some(match caja {
+                    Some(c) => (c.0.min(x0), c.1.min(y0), c.2.max(x1), c.3.max(y1)),
+                    None => (x0, y0, x1, y1),
+                });
+            }
+        }
+        pen += glyphs.advance_width(id).round();
+    }
+    Some(caja.map_or((0, 0), |c| (c.2 - c.0, c.3 - c.1)))
+}
+
 pub(crate) fn parse_color(s: &str) -> [u8; 3] {
     if s.len() == 7 && s.is_ascii() && s.starts_with('#') {
         if let (Ok(r), Ok(g), Ok(b)) = (
