@@ -1,0 +1,642 @@
+[
+  [
+    null,
+    999.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    999.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1003.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1003.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1030.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1030.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1090.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    null,
+    1090.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    999.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    999.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1003.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1003.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1030.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1030.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1090.0,
+    false,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {},
+    1090.0,
+    true,
+    "the panel is not running (there is no status file). Start it with the PanelVitals task or with 'python -m vmaxpanel.tray'.",
+    1
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    999.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    999.0,
+    true,
+    "drawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1003.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1003.0,
+    true,
+    "drawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1030.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1030.0,
+    true,
+    "drawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1090.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "profile": "Apex",
+      "panel": "ok",
+      "frames": 30,
+      "fps": 30.0
+    },
+    1090.0,
+    true,
+    "drawing - profile Apex, panel ok, 30 frames, 30 fps\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    999.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nPAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    999.0,
+    true,
+    "PAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1003.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nPAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1003.0,
+    true,
+    "PAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1030.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nPAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1030.0,
+    true,
+    "PAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1090.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nPAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "paused": true,
+      "running": false,
+      "ts": 1000,
+      "pid": 42
+    },
+    1090.0,
+    true,
+    "PAUSED (the port is free) - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    999.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nSTOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    999.0,
+    true,
+    "STOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1003.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nSTOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1003.0,
+    true,
+    "STOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1030.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nSTOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1030.0,
+    true,
+    "STOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1090.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\nSTOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": false,
+      "ts": 1000,
+      "pid": 42,
+      "problems": [
+        "sin datos"
+      ]
+    },
+    1090.0,
+    true,
+    "STOPPED - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)\n  - sin datos",
+    1
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    999.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    999.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1003.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1003.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1030.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1030.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1090.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "reconnects": 4,
+      "fps": 0.5
+    },
+    1090.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, 0.5 fps\n4 reconnection(s) since it started - the panel re-does the handshake on each one, which looks like a restart\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    999.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    999.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, ? fps\npublished 0 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1003.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1003.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, ? fps\npublished 3 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1030.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1030.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, ? fps\npublished 30 s ago (pid 42)",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1090.0,
+    false,
+    "process 42, which wrote this, NO LONGER EXISTS: what follows is the last snapshot before it went away.\ndrawing - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ],
+  [
+    {
+      "running": true,
+      "ts": 1000,
+      "pid": 42,
+      "fps": true
+    },
+    1090.0,
+    true,
+    "drawing - profile ?, panel ?, 0 frames, ? fps\npublished 90 s ago (pid 42)\nCAREFUL: it should publish every 5 s. At 90 s behind, the engine may be stuck.",
+    0
+  ]
+]

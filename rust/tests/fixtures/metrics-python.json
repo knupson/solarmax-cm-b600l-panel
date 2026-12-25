@@ -1,0 +1,692 @@
+[
+  [
+    "cpu.name",
+    {
+      "id": "cpu.name",
+      "label": "CPU model",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "CPU"
+  ],
+  [
+    "cpu.name_short",
+    {
+      "id": "cpu.name_short",
+      "label": "CPU model (short)",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "CPU"
+  ],
+  [
+    "cpu.load",
+    {
+      "id": "cpu.load",
+      "label": "CPU load",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.temp",
+    {
+      "id": "cpu.temp",
+      "label": "CPU temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 110.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.clock",
+    {
+      "id": "cpu.clock",
+      "label": "CPU clock",
+      "unit": "MHz",
+      "kind": "number",
+      "min": 0.0,
+      "max": 6000.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.vcore",
+    {
+      "id": "cpu.vcore",
+      "label": "VCore",
+      "unit": "V",
+      "kind": "number",
+      "min": 0.0,
+      "max": 2.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.vrm_temp",
+    {
+      "id": "cpu.vrm_temp",
+      "label": "VRM temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 120.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.power",
+    {
+      "id": "cpu.power",
+      "label": "CPU power",
+      "unit": "W",
+      "kind": "number",
+      "min": 0.0,
+      "max": 300.0
+    },
+    "CPU"
+  ],
+  [
+    "cpu.fan",
+    {
+      "id": "cpu.fan",
+      "label": "CPU fan",
+      "unit": "RPM",
+      "kind": "number",
+      "min": 0.0,
+      "max": 3000.0
+    },
+    "CPU"
+  ],
+  [
+    "mb.name",
+    {
+      "id": "mb.name",
+      "label": "Motherboard model",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Motherboard"
+  ],
+  [
+    "gpu.name",
+    {
+      "id": "gpu.name",
+      "label": "GPU model",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "GPU"
+  ],
+  [
+    "gpu.load",
+    {
+      "id": "gpu.load",
+      "label": "GPU load",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.temp",
+    {
+      "id": "gpu.temp",
+      "label": "GPU temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 110.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.hotspot",
+    {
+      "id": "gpu.hotspot",
+      "label": "GPU hot spot",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 130.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.clock",
+    {
+      "id": "gpu.clock",
+      "label": "GPU clock",
+      "unit": "MHz",
+      "kind": "number",
+      "min": 0.0,
+      "max": 4000.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.power",
+    {
+      "id": "gpu.power",
+      "label": "GPU power",
+      "unit": "W",
+      "kind": "number",
+      "min": 0.0,
+      "max": 600.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.vram",
+    {
+      "id": "gpu.vram",
+      "label": "VRAM used",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.vram_used",
+    {
+      "id": "gpu.vram_used",
+      "label": "VRAM used (GiB)",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": 64.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.vram_total",
+    {
+      "id": "gpu.vram_total",
+      "label": "VRAM total",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": 64.0
+    },
+    "GPU"
+  ],
+  [
+    "gpu.fan",
+    {
+      "id": "gpu.fan",
+      "label": "GPU fan",
+      "unit": "RPM",
+      "kind": "number",
+      "min": 0.0,
+      "max": 4000.0
+    },
+    "GPU"
+  ],
+  [
+    "mem.load",
+    {
+      "id": "mem.load",
+      "label": "RAM usage",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "RAM"
+  ],
+  [
+    "mem.used",
+    {
+      "id": "mem.used",
+      "label": "RAM used",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": 256.0
+    },
+    "RAM"
+  ],
+  [
+    "mem.total",
+    {
+      "id": "mem.total",
+      "label": "RAM total",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": 256.0
+    },
+    "RAM"
+  ],
+  [
+    "mem.speed",
+    {
+      "id": "mem.speed",
+      "label": "RAM speed",
+      "unit": "MT/s",
+      "kind": "number",
+      "min": 0.0,
+      "max": 12000.0
+    },
+    "RAM"
+  ],
+  [
+    "net.down",
+    {
+      "id": "net.down",
+      "label": "Download",
+      "unit": "B/s",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "net.up",
+    {
+      "id": "net.up",
+      "label": "Upload",
+      "unit": "B/s",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "net.name",
+    {
+      "id": "net.name",
+      "label": "Active network adapter",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "net.down_total",
+    {
+      "id": "net.down_total",
+      "label": "Session download",
+      "unit": "B",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "net.up_total",
+    {
+      "id": "net.up_total",
+      "label": "Session upload",
+      "unit": "B",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "clock.time",
+    {
+      "id": "clock.time",
+      "label": "Time",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Clock"
+  ],
+  [
+    "clock.time_hms",
+    {
+      "id": "clock.time_hms",
+      "label": "Time with seconds",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Clock"
+  ],
+  [
+    "clock.date",
+    {
+      "id": "clock.date",
+      "label": "Date",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Clock"
+  ],
+  [
+    "sys.uptime",
+    {
+      "id": "sys.uptime",
+      "label": "Uptime",
+      "unit": "s",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "System"
+  ],
+  [
+    "sys.procs",
+    {
+      "id": "sys.procs",
+      "label": "Processes",
+      "unit": "",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "System"
+  ],
+  [
+    "disk.temp.001",
+    {
+      "id": "disk.temp.001",
+      "label": "Disk 001 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "Disks"
+  ],
+  [
+    "disk.name.7",
+    {
+      "id": "disk.name.7",
+      "label": "Disk 7 \u2014 name",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Disks"
+  ],
+  [
+    "mb.temp.name.4",
+    {
+      "id": "mb.temp.name.4",
+      "label": "Motherboard \u2014 sensor 4 name",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Motherboard"
+  ],
+  [
+    "vol.C.free",
+    {
+      "id": "vol.C.free",
+      "label": "C: \u2014 free",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Disks"
+  ],
+  [
+    "vol.D.used",
+    {
+      "id": "vol.D.used",
+      "label": "D: \u2014 used",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Disks"
+  ],
+  [
+    "vol.E.total",
+    {
+      "id": "vol.E.total",
+      "label": "E: \u2014 total",
+      "unit": "GiB",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Disks"
+  ],
+  [
+    "vol.Z.load",
+    {
+      "id": "vol.Z.load",
+      "label": "Z: \u2014 usage",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "Disks"
+  ],
+  [
+    "core.00.temp",
+    {
+      "id": "core.00.temp",
+      "label": "Core 00 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 110.0
+    },
+    "CPU cores"
+  ],
+  [
+    "core.11.clock",
+    {
+      "id": "core.11.clock",
+      "label": "Core 11 \u2014 frequency",
+      "unit": "MHz",
+      "kind": "number",
+      "min": 0.0,
+      "max": 6000.0
+    },
+    "CPU cores"
+  ],
+  [
+    "core.3.load",
+    {
+      "id": "core.3.load",
+      "label": "Core 3 \u2014 load",
+      "unit": "%",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "CPU cores"
+  ],
+  [
+    "fan.2.rpm",
+    {
+      "id": "fan.2.rpm",
+      "label": "Fan 2",
+      "unit": "RPM",
+      "kind": "number",
+      "min": 0.0,
+      "max": 3000.0
+    },
+    "Fans"
+  ],
+  [
+    "mb.temp.0",
+    {
+      "id": "mb.temp.0",
+      "label": "Motherboard \u2014 temperature 0",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "Motherboard"
+  ],
+  [
+    "net.wi-fi-2.down",
+    {
+      "id": "net.wi-fi-2.down",
+      "label": "wi-fi-2 \u2014 download",
+      "unit": "B/s",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "net.eth.up",
+    {
+      "id": "net.eth.up",
+      "label": "eth \u2014 upload",
+      "unit": "B/s",
+      "kind": "number",
+      "min": 0.0,
+      "max": null
+    },
+    "Network"
+  ],
+  [
+    "core.\u0661.temp",
+    {
+      "id": "core.\u0661.temp",
+      "label": "Core \u0661 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 110.0
+    },
+    "CPU cores"
+  ],
+  [
+    "disk.temp.\uff12",
+    {
+      "id": "disk.temp.\uff12",
+      "label": "Disk \uff12 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "Disks"
+  ],
+  [
+    "mb.temp.name.\u0664",
+    {
+      "id": "mb.temp.name.\u0664",
+      "label": "Motherboard \u2014 sensor \u0664 name",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Motherboard"
+  ],
+  [
+    "disk.temp.-1",
+    null,
+    "Disks"
+  ],
+  [
+    "vol.c.free",
+    null,
+    "Disks"
+  ],
+  [
+    "fan.x.rpm",
+    null,
+    "Fans"
+  ],
+  [
+    "net.-eth.up",
+    null,
+    "Network"
+  ],
+  [
+    "mb.temp.name.x",
+    null,
+    "Motherboard"
+  ],
+  [
+    "",
+    null,
+    "Other"
+  ],
+  [
+    "disk.temp.1\n",
+    {
+      "id": "disk.temp.1\n",
+      "label": "Disk 1 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 100.0
+    },
+    "Disks"
+  ],
+  [
+    "mb.temp.name.4\n",
+    {
+      "id": "mb.temp.name.4\n",
+      "label": "Motherboard \u2014 sensor 4 name",
+      "unit": "",
+      "kind": "text",
+      "min": null,
+      "max": null
+    },
+    "Motherboard"
+  ],
+  [
+    "core.\ud807\udf51.temp",
+    {
+      "id": "core.\ud807\udf51.temp",
+      "label": "Core \ud807\udf51 \u2014 temperature",
+      "unit": "\u00b0C",
+      "kind": "number",
+      "min": 0.0,
+      "max": 110.0
+    },
+    "CPU cores"
+  ],
+  [
+    "fan.\ud839\udcf1.rpm",
+    {
+      "id": "fan.\ud839\udcf1.rpm",
+      "label": "Fan \ud839\udcf1",
+      "unit": "RPM",
+      "kind": "number",
+      "min": 0.0,
+      "max": 3000.0
+    },
+    "Fans"
+  ]
+]

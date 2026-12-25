@@ -1,0 +1,1 @@
+{"panel": "ok", "profile": "Apex", "sn": "TEST-320x1480", "fps": 30.0, "resolution": {"cpu.load": "psutil"}, "unavailable": {"cpu.fan": "no provider"}, "warnings": [], "frames": 12, "reconnects": 0, "last_error": null, "sample": {"cpu.load": 25.0, "net.name": "Conexión"}, "running": true, "paused": false, "problems": ["no data: cpu.fan"], "ts": 1000.0, "pid": 17676}
