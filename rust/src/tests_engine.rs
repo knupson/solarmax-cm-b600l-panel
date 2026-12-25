@@ -279,6 +279,22 @@ fn test_state_lists_unavailable_metrics_with_reasons() {
 }
 
 #[test]
+fn las_metricas_sin_dato_van_en_el_orden_del_perfil() {
+    let texto = |id: &str, metric: &str| {
+        json!({"id":id,"type":"text","metric":metric,"x":1,"y":1,
+            "font":"mono-14","color":"#FFFFFF","format":"{}"})
+    };
+    let m = montar(Opciones {
+        raw: con(json!({"widgets":[texto("a","vol.Z.free"),texto("b","fan.9.rpm"),
+            texto("c","core.12.temp"),texto("d","cpu.load")]})),
+        ..opciones()
+    });
+    let estado = m.estado();
+    let claves: Vec<&String> = estado["unavailable"].as_object().unwrap().keys().collect();
+    assert_eq!(claves, ["vol.Z.free", "fan.9.rpm", "core.12.temp"]);
+}
+
+#[test]
 fn test_frame_rate_respects_the_layout_fps() {
     let m = montar(Opciones {
         iterations: Some(4),

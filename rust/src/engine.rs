@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tiny_skia::Pixmap;
 
 use crate::layout::loader::{ProfileStore, Reload};
@@ -163,7 +163,8 @@ struct Vista {
     profile: Option<String>,
     fps: Option<f64>,
     resolution: BTreeMap<String, String>,
-    unavailable: BTreeMap<String, String>,
+    // `Map` conserva el orden de inserción (preserve_order).
+    unavailable: Map<String, Value>,
     warnings: Vec<String>,
     frames: u64,
     reconnects: u64,
@@ -271,7 +272,14 @@ impl Engine {
         let resolution = core.registry.resolution();
         // El Registry no puede enumerar las familias (fan.9.rpm, vol.Z.free): las
         // que el layout usa y nadie sirve sólo se saben acá.
-        let mut unavailable = core.registry.unavailable();
+        // Como en Python: primero lo del registro y después lo que agrega el
+        // layout, en el orden de sus widgets.
+        let mut unavailable: Map<String, Value> = core
+            .registry
+            .unavailable()
+            .into_iter()
+            .map(|(mid, motivo)| (mid, motivo.into()))
+            .collect();
         for w in layout.iter().flat_map(|l| l.widgets.iter()) {
             let mid = match w {
                 Widget::Text(w) => &w.metric,
