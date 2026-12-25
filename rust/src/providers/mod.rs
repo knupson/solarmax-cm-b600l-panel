@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use crate::metrics::{MetricSpec, Sample};
 
 pub use msr::MsrProvider;
-pub use registry::{NO_PROVIDER, PROVIDER_PRIORITY, Registry};
+pub use registry::{NO_PROVIDER, PROVIDER_PRIORITY, Registry, Unavailable};
 pub use setup::{build_registry, build_registry_without_sensors, volcar_metricas};
 pub use sidecar::{
     BACKOFF, CREATE_NO_WINDOW, DEFAULT_WARMUP, FakeProc, KILL_TIMEOUT, RealSidecarProcess,

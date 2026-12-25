@@ -11,13 +11,71 @@ pub const PROVIDER_PRIORITY: &[&str] = &[
 
 pub const NO_PROVIDER: &str = "no provider on this machine serves this metric";
 
+/// métrica -> motivo, en el orden de Python: prioridad de provider y, detrás, lo
+/// que se degradó en la última lectura.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unavailable(Vec<(String, String)>);
+
+impl Unavailable {
+    pub fn get(&self, mid: &str) -> Option<&String> {
+        self.0.iter().find(|(m, _)| m == mid).map(|(_, r)| r)
+    }
+    pub fn contains_key(&self, mid: &str) -> bool {
+        self.get(mid).is_some()
+    }
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().map(|(m, _)| m)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.0.iter().map(|(m, r)| (m, r))
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    // Como un dict: la clave que ya está conserva su lugar.
+    fn set_default(&mut self, mid: &str, motivo: &str) {
+        if !self.contains_key(mid) {
+            self.0.push((mid.to_owned(), motivo.to_owned()));
+        }
+    }
+    fn set(&mut self, mid: &str, motivo: &str) {
+        match self.0.iter_mut().find(|(m, _)| m == mid) {
+            Some(e) => e.1 = motivo.to_owned(),
+            None => self.0.push((mid.to_owned(), motivo.to_owned())),
+        }
+    }
+    fn remove(&mut self, mid: &str) {
+        self.0.retain(|(m, _)| m != mid);
+    }
+}
+
+impl std::ops::Index<&str> for Unavailable {
+    type Output = String;
+    fn index(&self, mid: &str) -> &String {
+        self.get(mid).expect("métrica sin motivo")
+    }
+}
+
+impl IntoIterator for Unavailable {
+    type Item = (String, String);
+    type IntoIter = std::vec::IntoIter<(String, String)>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 pub struct Registry {
     providers: Vec<Box<dyn Provider>>,
     available: Vec<usize>,
-    reasons: BTreeMap<String, String>,
+    reasons: Unavailable,
     resolution: BTreeMap<String, String>,
     servers: BTreeMap<String, Vec<String>>,
-    degraded: BTreeMap<String, String>,
+    // Orden de inserción de `servers` en Python (un dict): manda en `degraded`.
+    served_order: Vec<String>,
+    degraded: Unavailable,
 }
 
 impl Registry {
@@ -42,7 +100,7 @@ impl Registry {
         providers.sort_by_key(|p| Self::rank(p.name()));
 
         let mut available = Vec::new();
-        let mut reasons = BTreeMap::new();
+        let mut reasons = Unavailable::default();
         let mut pinned_metrics: Vec<Vec<String>> = Vec::with_capacity(providers.len());
 
         for (idx, p) in providers.iter_mut().enumerate() {
@@ -66,7 +124,7 @@ impl Registry {
                     })
                     .unwrap_or_else(|| NO_PROVIDER.to_string());
                 for mid in &mids {
-                    reasons.entry(mid.clone()).or_insert_with(|| reason.clone());
+                    reasons.set_default(mid, &reason);
                 }
             }
             pinned_metrics.push(mids);
@@ -75,9 +133,14 @@ impl Registry {
         let mut servers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut resolution: BTreeMap<String, String> = BTreeMap::new();
 
+        let mut served_order = Vec::new();
+
         for &idx in &available {
             let pid = providers[idx].name().to_string();
             for mid in &pinned_metrics[idx] {
+                if !servers.contains_key(mid) {
+                    served_order.push(mid.clone());
+                }
                 servers.entry(mid.clone()).or_default().push(pid.clone());
                 resolution.entry(mid.clone()).or_insert_with(|| pid.clone());
                 reasons.remove(mid);
@@ -90,7 +153,8 @@ impl Registry {
             reasons,
             resolution,
             servers,
-            degraded: BTreeMap::new(),
+            served_order,
+            degraded: Unavailable::default(),
         })
     }
 
@@ -104,7 +168,7 @@ impl Registry {
     pub fn resolution(&self) -> BTreeMap<String, String> {
         self.resolution
             .iter()
-            .filter(|(m, _)| !self.degraded.contains_key(*m))
+            .filter(|(m, _)| !self.degraded.contains_key(m))
             .map(|(m, pid)| (m.clone(), pid.clone()))
             .collect()
     }
@@ -139,10 +203,10 @@ impl Registry {
         g
     }
 
-    pub fn unavailable(&self) -> BTreeMap<String, String> {
+    pub fn unavailable(&self) -> Unavailable {
         let mut out = self.reasons.clone();
-        for (k, v) in &self.degraded {
-            out.insert(k.clone(), v.clone());
+        for (k, v) in self.degraded.iter() {
+            out.set(k, v);
         }
         out
     }
@@ -169,9 +233,10 @@ impl Registry {
         }
 
         let mut out = Sample::new();
-        let mut degraded = BTreeMap::new();
+        let mut degraded = Unavailable::default();
 
-        for (mid, pids) in &self.servers {
+        for mid in &self.served_order {
+            let pids = &self.servers[mid];
             let mut answered = false;
             for pid in pids {
                 if let Some(sample) = samples.get(pid) {
@@ -189,7 +254,7 @@ impl Registry {
                     .find_map(|pid| errors.get(pid))
                     .cloned()
                     .unwrap_or_else(|| NO_PROVIDER.to_string());
-                degraded.insert(mid.clone(), reason);
+                degraded.set(mid, &reason);
             }
         }
 

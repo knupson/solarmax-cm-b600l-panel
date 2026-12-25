@@ -619,3 +619,15 @@ fn catalogo_grupos_y_close_toleran_fallos_y_cierran_no_disponibles() {
     assert!(closed_roto.load(Ordering::SeqCst));
     assert!(closed_caido.load(Ordering::SeqCst));
 }
+
+#[test]
+fn los_motivos_salen_en_orden_de_prioridad_de_provider() {
+    // psutil se pasa primero, pero gsa1 manda: Python ordena por prioridad, no alfabético.
+    let mut r = Registry::new(vec![
+        Box::new(Fake::new("psutil", &["cpu.load"]).with_probe(false, Some("sin psutil"))),
+        Box::new(Fake::new("gsa1", &["cpu.vcore", "cpu.temp"]).with_probe(false, Some("sin gsa1"))),
+    ]);
+    r.read();
+    let claves: Vec<String> = r.unavailable().keys().cloned().collect();
+    assert_eq!(claves, ["cpu.vcore", "cpu.temp", "cpu.load"]);
+}
