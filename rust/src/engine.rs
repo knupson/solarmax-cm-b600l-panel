@@ -28,6 +28,8 @@ use crate::transport::{LinkError, PanelLink};
 pub trait Clock: Send + Sync {
     fn time(&self) -> f64;
     fn sleep(&self, s: f64);
+    /// Corta la espera en curso o, si no hay ninguna, la próxima. Sólo una.
+    fn interrupt(&self) {}
 }
 
 /// Reloj monótono cuyo sueño se puede cortar, para que "Salir" no espere el backoff.
@@ -55,13 +57,6 @@ impl RealClock {
         Self::default()
     }
 
-    pub fn interrupt(&self) {
-        self.cortar.store(true, Ordering::SeqCst);
-    }
-
-    pub fn reset(&self) {
-        self.cortar.store(false, Ordering::SeqCst);
-    }
 }
 
 impl Clock for RealClock {
@@ -74,13 +69,18 @@ impl Clock for RealClock {
             return;
         }
         let fin = Instant::now() + Duration::from_secs_f64(s);
-        while !self.cortar.load(Ordering::SeqCst) {
+        // `swap` consume el aviso: las esperas siguientes vuelven a ser enteras.
+        while !self.cortar.swap(false, Ordering::SeqCst) {
             let resta = fin.saturating_duration_since(Instant::now());
             if resta.is_zero() {
                 break;
             }
             std::thread::sleep(resta.min(TAJADA));
         }
+    }
+
+    fn interrupt(&self) {
+        self.cortar.store(true, Ordering::SeqCst);
     }
 }
 
@@ -222,11 +222,14 @@ impl Engine {
 
     // --- ciclo de vida ---
 
+    /// No espera al backoff de reconexión (hasta 10 s): lo corta.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.clock.interrupt();
     }
 
-    /// Para pedir la parada sin tener una referencia al motor.
+    /// Para pedir la parada sin tener una referencia al motor. No corta la espera
+    /// en curso: para eso está `stop()`.
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
         self.stop.clone()
     }

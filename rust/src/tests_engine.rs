@@ -463,9 +463,45 @@ fn state_y_stop_responden_desde_otro_hilo() {
     }
     assert_eq!(eng.state()["panel"], "ok");
     eng.stop();
-    clock.interrupt();
     hilo.join().unwrap();
     assert_eq!(eng.state()["panel"], "disconnected");
+}
+
+#[test]
+fn una_interrupcion_corta_una_sola_espera() {
+    let clock = RealClock::new();
+    clock.interrupt();
+    clock.sleep(30.0);
+    let t0 = Instant::now();
+    clock.sleep(0.05);
+    assert!(t0.elapsed() >= Duration::from_millis(50), "{:?}", t0.elapsed());
+}
+
+#[test]
+fn stop_no_espera_el_backoff() {
+    let m = montar(Opciones {
+        transports: vec![FakeTransport::que_falla("puerto tomado")],
+        iterations: None,
+        ..opciones()
+    });
+    let mut eng = m.eng;
+    eng.clock = Arc::new(RealClock::new());
+    trabar(&eng.core).cfg.reconnect_backoff = vec![10.0];
+    let eng = Arc::new(eng);
+    let hilo = {
+        let eng = eng.clone();
+        std::thread::spawn(move || eng.run().unwrap())
+    };
+    let limite = Instant::now() + Duration::from_secs(30);
+    while eng.state()["reconnects"] == 0 {
+        assert!(Instant::now() < limite, "no llegó al backoff");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let t0 = Instant::now();
+    eng.stop();
+    hilo.join().unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
 }
 
 #[test]
