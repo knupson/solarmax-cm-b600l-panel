@@ -312,6 +312,22 @@ fn test_format_must_have_exactly_one_field() {
 }
 
 #[test]
+fn test_formato_con_conversion_comportamiento_python() {
+    let fmt = |f: &str| {
+        schema::validate(&with_widget(json!({
+            "id": "w", "type": "text", "metric": "cpu.load", "x": 0, "y": 0,
+            "font": "mono-14", "color": "#FFFFFF", "format": f
+        })))
+    };
+    // En Python schema._check_format usa Formatter().parse(), el cual acepta
+    // especificadores de conversión de 1 caracter como {!x}, {!r}, {!s}, {!a}.
+    // Por ende Python no lo rechaza en la validación del schema.
+    assert_eq!(fmt("{!x}"), Vec::<String>::new());
+    assert_eq!(fmt("{!r}"), Vec::<String>::new());
+    assert_eq!(fmt("{!s}"), Vec::<String>::new());
+}
+
+#[test]
 fn test_rule_operator_must_be_a_comparator() {
     let raw = with_widget(json!({
         "id": "w", "type": "text", "metric": "cpu.load", "x": 0, "y": 0,
