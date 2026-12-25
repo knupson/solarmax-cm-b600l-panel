@@ -436,3 +436,12 @@ fn test_missing_families_are_reported_once() {
     // Sin repetidos y en orden de primera aparición; las mayúsculas cuentan, como en el set.
     assert_eq!(r.missing(), ["NoExisteB", "NoExisteA", "noexisteb"]);
 }
+
+#[test]
+fn test_scaled_size_rounds_half_to_even_like_python() {
+    let r = FontResolver::default();
+    for (design, expected) in [(13, 6.0), (21, 10.0), (25, 12.0)] {
+        let f = r.resolve(&Font::new("Consolas", design, false, vec![]), 0.5);
+        assert_eq!(f.size, expected, "size {design} a escala 0,5");
+    }
+}

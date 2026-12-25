@@ -425,7 +425,8 @@ impl FontResolver {
     }
 
     pub fn resolve(&self, font: &Font, scale: f32) -> Resolved {
-        let size = (font.size as f32 * scale).round().max(1.0);
+        // Como `round()` de Python: el medio va al par.
+        let size = (font.size as f32 * scale).round_ties_even().max(1.0);
         let key = (font.family.to_lowercase(), size as u32, font.bold);
         {
             let cache = self.cache.lock().unwrap();

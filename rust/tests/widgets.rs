@@ -373,3 +373,119 @@ fn test_rect_radius_larger_than_the_box_does_not_crash() {
 fn test_rect_without_fill_or_stroke_draws_nothing() {
     assert!(bbox(&render("rect", json!({"fill":null}), None)).is_none());
 }
+
+#[test]
+fn texto_se_dibuja_aunque_el_archivo_de_fuente_se_borre_despues_de_resolver() {
+    let tmp = support::TempDir::new();
+    let copia = tmp.path().join("copia.ttf");
+    let consolas = FontResolver::default().index()["consolas"]["regular"]
+        .path
+        .clone();
+    std::fs::copy(consolas, &copia).unwrap();
+    let fonts = FontResolver::new(vec![tmp.path().to_path_buf()]);
+    let layout = schema::build(
+        &json!({"version":1,"name":"t","designed_for":{"width":320,"height":1480},
+        "panel":{},"background":{"type":"solid","color":"#000000"},
+        "fonts":{"m":{"family":"Consolas","size":20}},"widgets":[]}),
+    )
+    .unwrap();
+    assert_eq!(fonts.resolve(layout.font_for("m"), 1.0).cara.path, copia);
+    std::fs::remove_file(&copia).unwrap();
+
+    let mut image = Pixmap::new(320, 100).unwrap();
+    image.fill(tiny_skia::Color::BLACK);
+    let history = History::new(1);
+    let mut raster = TextRasterizer::default();
+    let mut ctx = DrawCtx {
+        fonts: &fonts,
+        layout: &layout,
+        scale: 1.0,
+        assets_dir: tmp.path(),
+        history: &history,
+        raster: &mut raster,
+    };
+    widgets::draw(&mut image, &widget("label", json!({})), None, &mut ctx);
+    assert!(bbox(&image).is_some());
+}
+
+#[test]
+fn test_image_resize_premultiplies_alpha_like_pillow() {
+    // Fila 16 de Pillow: 8x8, mitad roja opaca y mitad verde transparente, a 32x32
+    // con LANCZOS y pegado sobre negro. El verde nunca aparece.
+    const ROJO: [u8; 32] = [
+        255, 255, 255, 255, 255, 255, 255, 251, 247, 250, 255, 255, 255, 255, 232, 166, 89, 23, 0,
+        0, 0, 0, 5, 8, 4, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_fn(8, 8, |x, _| {
+        image::Rgba(if x < 4 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 255, 0, 0]
+        })
+    })
+    .save(tmp.path().join("logo.png"))
+    .unwrap();
+    let im = paint(
+        widget("image", json!({"x":0,"y":0,"w":32,"h":32})),
+        None,
+        1.,
+        &[],
+        tmp.path(),
+    );
+    for (x, rojo) in ROJO.iter().enumerate() {
+        let p = px(&im, x as u32, 16);
+        assert!(
+            p[0].abs_diff(*rojo) <= 2 && p[1] <= 2 && p[2] == 0,
+            "x={x}: {p:?}, Pillow da ({rojo}, 0, 0)"
+        );
+    }
+}
+
+#[test]
+fn imagen_mayor_que_cuatro_paneles_no_se_dibuja() {
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+        .save(tmp.path().join("logo.png"))
+        .unwrap();
+    // El lienzo es de 640x400: 4000x4000 pasa de cuatro veces su área.
+    for side in [4_000, 100_000, i32::MAX] {
+        let im = paint(
+            widget("image", json!({"w":side,"h":side})),
+            None,
+            1.,
+            &[],
+            tmp.path(),
+        );
+        assert!(bbox(&im).is_none(), "lado {side}");
+    }
+}
+
+#[test]
+fn arco_con_radio_enorme_termina_rapido() {
+    let started = std::time::Instant::now();
+    for extra in [
+        json!({"r":1_000_000_000}),
+        json!({"r":1_000_000_000,"thickness":i32::MAX}),
+        json!({"r":i32::MAX,"sweep":359}),
+    ] {
+        render("arc", extra, Some(50.0));
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn imagen_en_tira_desmesurada_no_se_dibuja() {
+    let tmp = support::TempDir::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+        .save(tmp.path().join("logo.png"))
+        .unwrap();
+    let im = paint(
+        widget("image", json!({"w":1,"h":500_000})),
+        None,
+        1.,
+        &[],
+        tmp.path(),
+    );
+    assert!(bbox(&im).is_none());
+}

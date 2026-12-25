@@ -10,10 +10,7 @@ use crate::{
     layout::{model::*, schema::safe_asset_path_in},
     metrics::{Value, spec_for},
 };
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 use swash::scale::{Render, ScaleContext, Source};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
@@ -28,7 +25,6 @@ pub struct DrawCtx<'a> {
 
 #[derive(Default)]
 pub struct TextRasterizer {
-    files: HashMap<PathBuf, Vec<u8>>,
     scaler: ScaleContext,
 }
 
@@ -43,11 +39,8 @@ impl TextRasterizer {
         align: &str,
         color: &str,
     ) {
-        let data = self
-            .files
-            .entry(font.cara.path.clone())
-            .or_insert_with(|| std::fs::read(&font.cara.path).unwrap_or_default());
-        let Some(face) = swash::FontRef::from_index(data, font.cara.index as usize) else {
+        let data = font.data();
+        let Some(face) = swash::FontRef::from_index(&data, font.cara.index as usize) else {
             return;
         };
         let metrics = face.metrics(&[]).scale(font.size);
@@ -224,6 +217,12 @@ fn rectangle(img: &mut Pixmap, w: &RectWidget, scale: f64) {
     }
 }
 
+/// Un segmento por píxel de arco, con tope: el radio viene del perfil y sin él un número
+/// enorme pide gigabytes.
+fn arc_steps(sweep: f64, outer: f64) -> usize {
+    (sweep.to_radians() * outer).ceil().clamp(1.0, 4096.0) as usize
+}
+
 fn arc(
     img: &mut Pixmap,
     cx: i32,
@@ -248,7 +247,7 @@ fn arc(
     }
     let outer = r as f64 + 0.5;
     let inner = (outer - thickness as f64).max(0.0);
-    let steps = (sweep.to_radians() * outer).ceil().max(1.0) as usize;
+    let steps = arc_steps(sweep, outer);
     let mut p = PathBuilder::new();
     let point = |i: usize, r: f64| {
         let a = (start + sweep * i as f64 / steps as f64).to_radians();
@@ -361,17 +360,36 @@ fn image(img: &mut Pixmap, w: &ImageWidget, ctx: &DrawCtx<'_>) {
     let Some(path) = safe_asset_path_in(&w.src, ctx.assets_dir) else {
         return;
     };
-    let Ok(asset) = image::open(path) else { return };
-    let asset = image::imageops::resize(
-        &asset.to_rgba8(),
+    let (tw, th) = (
         s(ctx.scale, w.w).max(1) as u32,
         s(ctx.scale, w.h).max(1) as u32,
-        image::imageops::FilterType::Lanczos3,
     );
+    // Tope de memoria: ni más de cuatro lienzos de área, ni un lado que no entre en cuatro
+    // veces el lado mayor (una tira de 1 x millones también infla el remuestreo).
+    let side = 4 * img.width().max(img.height()) as u64;
+    let area = 4 * img.width() as u64 * img.height() as u64;
+    if tw as u64 > side || th as u64 > side || tw as u64 * th as u64 > area {
+        return;
+    }
+    let Ok(asset) = image::open(path) else { return };
+    // Pillow remuestrea con el alfa premultiplicado: sin eso el color de los píxeles
+    // transparentes se filtra en los bordes.
+    let mut asset = asset.to_rgba8();
+    for p in asset.pixels_mut() {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
+        }
+    }
+    let asset = image::imageops::resize(&asset, tw, th, image::imageops::FilterType::Lanczos3);
     let (x, y) = (s(ctx.scale, w.x), s(ctx.scale, w.y));
-    let mut layer = Pixmap::new(asset.width(), asset.height()).unwrap();
+    let Some(mut layer) = Pixmap::new(tw, th) else {
+        return;
+    };
     for (dst, p) in layer.data_mut().chunks_exact_mut(4).zip(asset.pixels()) {
-        premultiply(dst, [p[0], p[1], p[2]], p[3]);
+        let a = p[3] as u32;
+        let rgb = std::array::from_fn(|c| (p[c] as u32 * 255 / a.max(1)).min(255) as u8);
+        premultiply(dst, rgb, p[3]);
     }
     composite(img, &layer, x, y);
 }
@@ -450,4 +468,13 @@ pub(crate) fn composite(dst: &mut Pixmap, src: &Pixmap, x: i32, y: i32) {
         Transform::identity(),
         None,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn los_segmentos_del_arco_tienen_tope() {
+        assert_eq!(super::arc_steps(360.0, 1e9), 4096);
+        assert_eq!(super::arc_steps(90.0, 40.0), 63);
+    }
 }
