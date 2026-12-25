@@ -100,6 +100,20 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_conversiones_en_build_coinciden_con_python() {
+    let mut raw = minimal_json();
+    raw["fonts"]["mono-14"]["bold"] = json!(1);
+    raw["background"] = json!({
+        "type": "gradient",
+        "stops": [{"at": 0.0, "color": "#000000"}, {"at": 1.0, "color": "#FFFFFF"}],
+        "angle": "45"
+    });
+    let lay = schema::build(&raw).expect("build debe tener éxito");
+    assert_eq!(lay.fonts["mono-14"].bold, true, "bold: 1 debe convertirse a true");
+    assert_eq!(lay.background.angle, 45.0, "angle: '45' debe convertirse a 45.0");
+}
+
+#[test]
 fn test_fallbacks_null_es_aceptado_como_en_python() {
     let mut raw = minimal_json();
     raw["fonts"]["mono-14"]["fallbacks"] = json!(null);

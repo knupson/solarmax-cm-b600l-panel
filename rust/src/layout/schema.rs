@@ -889,7 +889,12 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
             let s = spec.as_object().unwrap();
             let family = s.get("family").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let size = s.get("size").and_then(|v| v.as_u64()).unwrap_or(14) as u32;
-            let bold = s.get("bold").and_then(|v| v.as_bool()).unwrap_or(false);
+            let bold = match s.get("bold") {
+                Some(Value::Bool(b)) => *b,
+                Some(Value::Number(n)) => n.as_i64().map_or(false, |i| i != 0) || n.as_f64().map_or(false, |f| f != 0.0),
+                Some(Value::String(st)) => !st.is_empty(),
+                _ => false,
+            };
             let fallbacks = s
                 .get("fallbacks")
                 .and_then(|v| v.as_array())
@@ -917,7 +922,11 @@ pub fn build(raw: &serde_json::Value) -> Result<Layout, LayoutError> {
                 .collect()
         })
         .unwrap_or_default();
-    let bg_angle = bgr.get("angle").and_then(|v| v.as_f64()).unwrap_or(90.0);
+    let bg_angle = match bgr.get("angle") {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(90.0),
+        Some(Value::String(st)) => st.trim().parse::<f64>().unwrap_or(90.0),
+        _ => 90.0,
+    };
     let bg_src = bgr.get("src").and_then(|v| v.as_str()).and_then(safe_asset_path);
     let bg_fit = bgr.get("fit").and_then(|v| v.as_str()).unwrap_or("cover").to_string();
     let bg_name = bgr.get("name").and_then(|v| v.as_str()).unwrap_or("scroll").to_string();
