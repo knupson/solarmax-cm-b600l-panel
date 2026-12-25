@@ -1,5 +1,7 @@
 pub mod msr;
 pub mod registry;
+pub mod sidecar;
+pub mod sidecar_providers;
 pub mod sysinfo_provider;
 
 use std::collections::BTreeMap;
@@ -8,6 +10,15 @@ use crate::metrics::{MetricSpec, Sample};
 
 pub use msr::MsrProvider;
 pub use registry::{NO_PROVIDER, PROVIDER_PRIORITY, Registry};
+pub use sidecar::{
+    BACKOFF, CREATE_NO_WINDOW, DEFAULT_WARMUP, FakeProc, KILL_TIMEOUT, RealSidecarProcess,
+    SALIDA_ORDENADA, STALE_AFTER, SidecarClient, SidecarProcess, VirtualClock, kill_proc,
+    nombre_evento, pedir_salida,
+};
+pub use sidecar_providers::{
+    CpuLhmProvider, Gsa1Provider, LhmProvider, MoboProvider, NOMBRES_POR_PLACA, PdhProvider,
+    SmbiosProvider,
+};
 pub use sysinfo_provider::{
     FORMATO_FECHA, FakeSysinfoSource, MemorySample, NetCounter, NetIfStat, PsutilProvider,
     RealSysinfoSource, SysinfoProvider, SysinfoSource, strftime_local,
