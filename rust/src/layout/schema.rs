@@ -787,17 +787,21 @@ fn validate_widget(
             check_format(errs, &where_, obj.get("format"));
         }
 
-        if let Some(rules) = obj.get("rules").and_then(|v| v.as_array()) {
-            for (j, r) in rules.iter().enumerate() {
-                if parse_rule(r).is_none() {
-                    let when_repr = match r.as_object() {
-                        Some(ro) => py_repr(ro.get("when")),
-                        None => py_repr(Some(r)),
-                    };
-                    errs.push(format!("{where_}: invalid rules[{j}].when {when_repr}; expected a comparison like '> 85'"));
-                } else if let Some(ro) = r.as_object() {
-                    check_color(errs, &format!("{where_} rules[{j}]"), ro.get("color"));
-                }
+        let rules_list: Vec<Value> = match obj.get("rules") {
+            Some(Value::Array(arr)) => arr.clone(),
+            Some(Value::String(s)) => s.chars().map(|c| Value::String(c.to_string())).collect(),
+            Some(Value::Object(map)) => map.keys().map(|k| Value::String(k.clone())).collect(),
+            _ => Vec::new(),
+        };
+        for (j, r) in rules_list.iter().enumerate() {
+            if parse_rule(r).is_none() {
+                let when_repr = match r.as_object() {
+                    Some(ro) => py_repr(ro.get("when")),
+                    None => py_repr(Some(r)),
+                };
+                errs.push(format!("{where_}: invalid rules[{j}].when {when_repr}; expected a comparison like '> 85'"));
+            } else if let Some(ro) = r.as_object() {
+                check_color(errs, &format!("{where_} rules[{j}]"), ro.get("color"));
             }
         }
     }

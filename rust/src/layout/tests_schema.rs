@@ -100,6 +100,33 @@ fn test_bad_colors_are_rejected() {
 }
 
 #[test]
+fn test_rules_no_lista_genera_errores_de_python() {
+    // 1. "rules": "> 85"
+    let raw1 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14",
+        "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0,
+        "rules": "> 85"
+    }));
+    let errs1 = schema::validate(&raw1);
+    assert!(
+        errs1.iter().any(|e| e.contains("invalid rules[0].when '>'")),
+        "rules como string debe dar error de reglas, errs: {errs1:?}"
+    );
+
+    // 2. "rules": {"when": "> 85"}
+    let raw2 = with_widget(json!({
+        "id": "t", "type": "text", "metric": "cpu.load", "font": "mono-14",
+        "color": "#FFFFFF", "format": "{}", "x": 0, "y": 0,
+        "rules": {"when": "> 85"}
+    }));
+    let errs2 = schema::validate(&raw2);
+    assert!(
+        errs2.iter().any(|e| e.contains("invalid rules[0].when 'when'")),
+        "rules como objeto debe dar error de reglas, errs: {errs2:?}"
+    );
+}
+
+#[test]
 fn test_numeros_gigantes_no_provocan_panico() {
     let mut raw = minimal_json();
     let big_num: serde_json::Value = serde_json::from_str("10000000000000000000").unwrap();
