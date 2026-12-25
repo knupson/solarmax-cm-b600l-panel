@@ -14,11 +14,11 @@ pub const MAX_FPS: f64 = 60.0;
 pub const ROTATIONS: [u16; 4] = [0, 90, 180, 270];
 
 const WIDGET_TYPES: &[&str] = &["arc", "bar", "graph", "image", "label", "rect", "text"];
-const BACKGROUND_TYPES: &[&str] = &["gradient", "image", "procedural", "sequence", "solid", "video"];
+pub const BACKGROUND_TYPES: &[&str] = &["gradient", "image", "procedural", "sequence", "solid", "video"];
 const ALIGNS: &[&str] = &["center", "left", "right"];
-const FITS: &[&str] = &["contain", "cover", "stretch"];
+pub const FITS: &[&str] = &["contain", "cover", "stretch"];
 const HUMANIZE_MODES: &[&str] = &["bytes", "duration", "none", "rate"];
-const PROCEDURALES: &[&str] = &["pulse", "scroll"];
+pub const PROCEDURALES: &[&str] = &["pulse", "scroll"];
 
 pub(crate) const PANEL_KEYS: &[&str] = &["brightness", "fps", "jpeg_quality", "rotate"];
 pub(crate) const FONT_KEYS: &[&str] = &["bold", "fallbacks", "family", "size"];
@@ -46,6 +46,19 @@ const STATIC_METRICS: &[&str] = &[
     "clock.time", "clock.time_hms", "clock.date",
     "sys.uptime", "sys.procs",
 ];
+
+/// Claves que acepta cada tipo de fondo; el editor dibuja sus campos con esto.
+pub fn background_keys(tipo: &str) -> &'static [&'static str] {
+    match tipo {
+        "solid" => &["color", "type"],
+        "gradient" => &["angle", "color", "stops", "type"],
+        "image" => &["color", "fit", "src", "type"],
+        "sequence" => &["color", "fit", "fps", "src", "type"],
+        "video" => &["color", "fit", "fps", "src", "type"],
+        "procedural" => &["angle", "color", "name", "period", "speed", "stops", "type"],
+        _ => &[],
+    }
+}
 
 pub fn is_metric(mid: &str) -> bool {
     if STATIC_METRICS.contains(&mid) {
@@ -553,15 +566,7 @@ pub fn validate(raw: &serde_json::Value) -> Vec<String> {
     } else {
         let bg_obj = bg_obj.unwrap();
         let t = bg_type.unwrap();
-        let allowed_keys: &[&str] = match t {
-            "solid" => &["color", "type"],
-            "gradient" => &["angle", "color", "stops", "type"],
-            "image" => &["color", "fit", "src", "type"],
-            "sequence" => &["color", "fit", "fps", "src", "type"],
-            "video" => &["color", "fit", "fps", "src", "type"],
-            "procedural" => &["angle", "color", "name", "period", "speed", "stops", "type"],
-            _ => &[],
-        };
+        let allowed_keys = background_keys(t);
         for k in bg_obj.keys() {
             if !allowed_keys.contains(&k.as_str()) {
                 errs.push(format!("background: unknown key {} for type={}", py_str_repr(k), py_str_repr(t)));
