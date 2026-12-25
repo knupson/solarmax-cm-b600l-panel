@@ -275,3 +275,81 @@ fn test_files_are_scanned_case_insensitively_like_python() {
     let nombre = cara.path.file_name().unwrap().to_string_lossy().to_lowercase();
     assert_eq!(nombre, "gil_____.ttf");
 }
+
+fn fixture_index() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/font-index-python.json")).unwrap()
+}
+
+fn expandir(ruta: &str) -> PathBuf {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let windir = std::env::var("WINDIR").unwrap_or_default();
+    let bundled = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vmaxpanel/assets/fonts")
+        .to_string_lossy()
+        .into_owned();
+    PathBuf::from(
+        ruta.replace("%LOCALAPPDATA%", &local)
+            .replace("%WINDIR%", &windir)
+            .replace("%BUNDLED%", &bundled),
+    )
+}
+
+fn normal(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+// Fixture generada con rust/tools/indice_fuentes_python.py.
+#[test]
+fn test_index_matches_python_entry_by_entry() {
+    let fixture = fixture_index();
+    let mut esperado = std::collections::BTreeMap::new();
+    let mut ausentes = std::collections::BTreeSet::new();
+    for (familia, slots) in fixture["index"].as_object().unwrap() {
+        for (slot, cara) in slots.as_object().unwrap() {
+            let path = expandir(cara[0].as_str().unwrap());
+            let clave = format!("{familia}|{slot}");
+            if path.exists() {
+                esperado.insert(clave, (normal(&path), cara[1].as_u64().unwrap()));
+            } else {
+                ausentes.insert(clave);
+            }
+        }
+    }
+    let mut obtenido = std::collections::BTreeMap::new();
+    for (familia, slots) in FontResolver::default().index() {
+        for (slot, cara) in slots {
+            let clave = format!("{familia}|{slot}");
+            if !ausentes.contains(&clave) {
+                obtenido.insert(clave, (normal(&cara.path), u64::from(cara.index)));
+            }
+        }
+    }
+    let distintas: Vec<String> = esperado
+        .keys()
+        .chain(obtenido.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|k| esperado.get(*k) != obtenido.get(*k))
+        .map(|k| format!("{k}: python={:?} rust={:?}", esperado.get(k), obtenido.get(k)))
+        .collect();
+    assert!(distintas.is_empty(), "{}", distintas.join("\n"));
+}
+
+#[test]
+fn test_typographic_styles_are_not_families_of_their_own() {
+    let r = FontResolver::default();
+    for (familia, disponible) in fixture_index()["available"].as_object().unwrap() {
+        assert_eq!(r.is_available(familia), disponible.as_bool().unwrap(), "{familia}");
+    }
+}
+
+// Pillow: ImageFont.truetype("segoeuil.ttf", 12).getname() == ('Segoe UI', 'Light')
+#[test]
+fn test_typographic_names_win_over_the_legacy_ones() {
+    if !has_win_font("segoeuil.ttf") {
+        eprintln!("skip: segoeuil.ttf no presente");
+        return;
+    }
+    let cara = Cara::new(win_fonts_dir().join("segoeuil.ttf"), 0);
+    assert_eq!(cara.get_name(), ("Segoe UI".to_string(), "Light".to_string()));
+}

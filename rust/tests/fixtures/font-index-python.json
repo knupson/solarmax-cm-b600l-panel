@@ -1,0 +1,1446 @@
+{
+ "available": {
+  "Arial": true,
+  "Arial Black": false,
+  "Segoe UI": true,
+  "Segoe UI Black": false,
+  "Segoe UI Light": false,
+  "Segoe UI Semibold": false
+ },
+ "index": {
+  "agency fb": {
+   "bold": [
+    "%WINDIR%/Fonts/AGENCYB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/AGENCYR.TTF",
+    0
+   ]
+  },
+  "algerian": {
+   "regular": [
+    "%WINDIR%/Fonts/ALGER.TTF",
+    0
+   ]
+  },
+  "arial": {
+   "bold": [
+    "%WINDIR%/Fonts/arialbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/arial.ttf",
+    0
+   ]
+  },
+  "arial rounded mt bold": {
+   "regular": [
+    "%WINDIR%/Fonts/ARLRDBD.TTF",
+    0
+   ]
+  },
+  "bahnschrift": {
+   "regular": [
+    "%WINDIR%/Fonts/bahnschrift.ttf",
+    0
+   ]
+  },
+  "baskerville old face": {
+   "regular": [
+    "%WINDIR%/Fonts/BASKVILL.TTF",
+    0
+   ]
+  },
+  "bauhaus 93": {
+   "regular": [
+    "%WINDIR%/Fonts/BAUHS93.TTF",
+    0
+   ]
+  },
+  "bell mt": {
+   "bold": [
+    "%WINDIR%/Fonts/BELLB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/BELL.TTF",
+    0
+   ]
+  },
+  "berlin sans fb": {
+   "bold": [
+    "%WINDIR%/Fonts/BRLNSB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/BRLNSR.TTF",
+    0
+   ]
+  },
+  "berlin sans fb demi": {
+   "bold": [
+    "%WINDIR%/Fonts/BRLNSDB.TTF",
+    0
+   ]
+  },
+  "bernard mt condensed": {
+   "regular": [
+    "%WINDIR%/Fonts/BERNHC.TTF",
+    0
+   ]
+  },
+  "blackadder itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ITCBLKAD.TTF",
+    0
+   ]
+  },
+  "bodoni mt": {
+   "bold": [
+    "%WINDIR%/Fonts/BOD_B.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/BOD_CI.TTF",
+    0
+   ]
+  },
+  "book antiqua": {
+   "bold": [
+    "%WINDIR%/Fonts/ANTQUAB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/ANTQUAI.TTF",
+    0
+   ]
+  },
+  "bookman old style": {
+   "bold": [
+    "%WINDIR%/Fonts/BOOKOSB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/BOOKOS.TTF",
+    0
+   ]
+  },
+  "bookshelf symbol 7": {
+   "regular": [
+    "%WINDIR%/Fonts/BSSYM7.TTF",
+    0
+   ]
+  },
+  "bradley hand itc": {
+   "regular": [
+    "%WINDIR%/Fonts/BRADHITC.TTF",
+    0
+   ]
+  },
+  "britannic bold": {
+   "regular": [
+    "%WINDIR%/Fonts/BRITANIC.TTF",
+    0
+   ]
+  },
+  "broadway": {
+   "regular": [
+    "%WINDIR%/Fonts/BROADW.TTF",
+    0
+   ]
+  },
+  "brush script mt": {
+   "regular": [
+    "%WINDIR%/Fonts/BRUSHSCI.TTF",
+    0
+   ]
+  },
+  "calibri": {
+   "bold": [
+    "%WINDIR%/Fonts/calibrib.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/calibri.ttf",
+    0
+   ]
+  },
+  "californian fb": {
+   "bold": [
+    "%WINDIR%/Fonts/CALIFB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/CALIFI.TTF",
+    0
+   ]
+  },
+  "calisto mt": {
+   "bold": [
+    "%WINDIR%/Fonts/CALISTB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/CALIST.TTF",
+    0
+   ]
+  },
+  "cambria": {
+   "bold": [
+    "%WINDIR%/Fonts/cambriab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/cambria.ttc",
+    0
+   ]
+  },
+  "cambria math": {
+   "regular": [
+    "%WINDIR%/Fonts/cambria.ttc",
+    1
+   ]
+  },
+  "candara": {
+   "bold": [
+    "%WINDIR%/Fonts/Candarab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/Candara.ttf",
+    0
+   ]
+  },
+  "cascadia code": {
+   "regular": [
+    "%WINDIR%/Fonts/CascadiaCode.ttf",
+    0
+   ]
+  },
+  "cascadia mono": {
+   "regular": [
+    "%WINDIR%/Fonts/CascadiaMono.ttf",
+    0
+   ]
+  },
+  "castellar": {
+   "regular": [
+    "%WINDIR%/Fonts/CASTELAR.TTF",
+    0
+   ]
+  },
+  "centaur": {
+   "regular": [
+    "%WINDIR%/Fonts/CENTAUR.TTF",
+    0
+   ]
+  },
+  "century": {
+   "regular": [
+    "%WINDIR%/Fonts/CENTURY.TTF",
+    0
+   ]
+  },
+  "century gothic": {
+   "bold": [
+    "%WINDIR%/Fonts/GOTHICB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/GOTHIC.TTF",
+    0
+   ]
+  },
+  "century schoolbook": {
+   "bold": [
+    "%WINDIR%/Fonts/SCHLBKB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/CENSCBK.TTF",
+    0
+   ]
+  },
+  "chiller": {
+   "regular": [
+    "%WINDIR%/Fonts/CHILLER.TTF",
+    0
+   ]
+  },
+  "colonna mt": {
+   "regular": [
+    "%WINDIR%/Fonts/COLONNA.TTF",
+    0
+   ]
+  },
+  "comic sans ms": {
+   "bold": [
+    "%WINDIR%/Fonts/comicbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/comic.ttf",
+    0
+   ]
+  },
+  "consolas": {
+   "bold": [
+    "%WINDIR%/Fonts/consolab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/consola.ttf",
+    0
+   ]
+  },
+  "constantia": {
+   "bold": [
+    "%WINDIR%/Fonts/constanb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/constan.ttf",
+    0
+   ]
+  },
+  "cooper black": {
+   "regular": [
+    "%WINDIR%/Fonts/COOPBL.TTF",
+    0
+   ]
+  },
+  "copperplate gothic bold": {
+   "regular": [
+    "%WINDIR%/Fonts/COPRGTB.TTF",
+    0
+   ]
+  },
+  "copperplate gothic light": {
+   "regular": [
+    "%WINDIR%/Fonts/COPRGTL.TTF",
+    0
+   ]
+  },
+  "corbel": {
+   "bold": [
+    "%WINDIR%/Fonts/corbelb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/corbel.ttf",
+    0
+   ]
+  },
+  "courier new": {
+   "bold": [
+    "%WINDIR%/Fonts/courbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/cour.ttf",
+    0
+   ]
+  },
+  "curlz mt": {
+   "regular": [
+    "%WINDIR%/Fonts/CURLZ___.TTF",
+    0
+   ]
+  },
+  "dubai": {
+   "bold": [
+    "%WINDIR%/Fonts/DUBAI-BOLD.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/DUBAI-LIGHT.TTF",
+    0
+   ]
+  },
+  "ebrima": {
+   "bold": [
+    "%WINDIR%/Fonts/ebrimabd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/ebrima.ttf",
+    0
+   ]
+  },
+  "edwardian script itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ITCEDSCR.TTF",
+    0
+   ]
+  },
+  "elephant": {
+   "regular": [
+    "%WINDIR%/Fonts/ELEPHNT.TTF",
+    0
+   ]
+  },
+  "engravers mt": {
+   "regular": [
+    "%WINDIR%/Fonts/ENGR.TTF",
+    0
+   ]
+  },
+  "eras bold itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ERASBD.TTF",
+    0
+   ]
+  },
+  "eras demi itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ERASDEMI.TTF",
+    0
+   ]
+  },
+  "eras light itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ERASLGHT.TTF",
+    0
+   ]
+  },
+  "eras medium itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ERASMD.TTF",
+    0
+   ]
+  },
+  "felix titling": {
+   "regular": [
+    "%WINDIR%/Fonts/FELIXTI.TTF",
+    0
+   ]
+  },
+  "firacode nerd font": {
+   "bold": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFont-Bold.ttf",
+    0
+   ],
+   "regular": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFont-Light.ttf",
+    0
+   ]
+  },
+  "firacode nerd font mono": {
+   "bold": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFontMono-Bold.ttf",
+    0
+   ],
+   "regular": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFontMono-Light.ttf",
+    0
+   ]
+  },
+  "firacode nerd font propo": {
+   "bold": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFontPropo-Bold.ttf",
+    0
+   ],
+   "regular": [
+    "%LOCALAPPDATA%/Microsoft/Windows/Fonts/FiraCodeNerdFontPropo-Light.ttf",
+    0
+   ]
+  },
+  "footlight mt light": {
+   "regular": [
+    "%WINDIR%/Fonts/FTLTLT.TTF",
+    0
+   ]
+  },
+  "forte": {
+   "regular": [
+    "%WINDIR%/Fonts/FORTE.TTF",
+    0
+   ]
+  },
+  "franklin gothic book": {
+   "regular": [
+    "%WINDIR%/Fonts/FRABK.TTF",
+    0
+   ]
+  },
+  "franklin gothic demi": {
+   "regular": [
+    "%WINDIR%/Fonts/FRADM.TTF",
+    0
+   ]
+  },
+  "franklin gothic demi cond": {
+   "regular": [
+    "%WINDIR%/Fonts/FRADMCN.TTF",
+    0
+   ]
+  },
+  "franklin gothic heavy": {
+   "regular": [
+    "%WINDIR%/Fonts/FRAHV.TTF",
+    0
+   ]
+  },
+  "franklin gothic medium": {
+   "regular": [
+    "%WINDIR%/Fonts/framd.ttf",
+    0
+   ]
+  },
+  "franklin gothic medium cond": {
+   "regular": [
+    "%WINDIR%/Fonts/FRAMDCN.TTF",
+    0
+   ]
+  },
+  "freestyle script": {
+   "regular": [
+    "%WINDIR%/Fonts/FREESCPT.TTF",
+    0
+   ]
+  },
+  "french script mt": {
+   "regular": [
+    "%WINDIR%/Fonts/FRSCRIPT.TTF",
+    0
+   ]
+  },
+  "gabriola": {
+   "regular": [
+    "%WINDIR%/Fonts/Gabriola.ttf",
+    0
+   ]
+  },
+  "gadugi": {
+   "bold": [
+    "%WINDIR%/Fonts/gadugib.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/gadugi.ttf",
+    0
+   ]
+  },
+  "garamond": {
+   "bold": [
+    "%WINDIR%/Fonts/GARABD.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/GARA.TTF",
+    0
+   ]
+  },
+  "georgia": {
+   "bold": [
+    "%WINDIR%/Fonts/georgiab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/georgia.ttf",
+    0
+   ]
+  },
+  "gigi": {
+   "regular": [
+    "%WINDIR%/Fonts/GIGI.TTF",
+    0
+   ]
+  },
+  "gill sans mt": {
+   "bold": [
+    "%WINDIR%/Fonts/GILB____.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/GIL_____.TTF",
+    0
+   ]
+  },
+  "gill sans mt condensed": {
+   "regular": [
+    "%WINDIR%/Fonts/GILC____.TTF",
+    0
+   ]
+  },
+  "gill sans mt ext condensed bold": {
+   "regular": [
+    "%WINDIR%/Fonts/GLSNECB.TTF",
+    0
+   ]
+  },
+  "gill sans ultra bold": {
+   "regular": [
+    "%WINDIR%/Fonts/GILSANUB.TTF",
+    0
+   ]
+  },
+  "gill sans ultra bold condensed": {
+   "regular": [
+    "%WINDIR%/Fonts/GILLUBCD.TTF",
+    0
+   ]
+  },
+  "gloucester mt extra condensed": {
+   "regular": [
+    "%WINDIR%/Fonts/GLECB.TTF",
+    0
+   ]
+  },
+  "goudy old style": {
+   "bold": [
+    "%WINDIR%/Fonts/GOUDOSB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/GOUDOS.TTF",
+    0
+   ]
+  },
+  "goudy stout": {
+   "regular": [
+    "%WINDIR%/Fonts/GOUDYSTO.TTF",
+    0
+   ]
+  },
+  "haettenschweiler": {
+   "regular": [
+    "%WINDIR%/Fonts/HATTEN.TTF",
+    0
+   ]
+  },
+  "harlow solid italic": {
+   "regular": [
+    "%WINDIR%/Fonts/HARLOWSI.TTF",
+    0
+   ]
+  },
+  "harrington": {
+   "regular": [
+    "%WINDIR%/Fonts/HARNGTON.TTF",
+    0
+   ]
+  },
+  "high tower text": {
+   "regular": [
+    "%WINDIR%/Fonts/HTOWERT.TTF",
+    0
+   ]
+  },
+  "impact": {
+   "regular": [
+    "%WINDIR%/Fonts/impact.ttf",
+    0
+   ]
+  },
+  "imprint mt shadow": {
+   "regular": [
+    "%WINDIR%/Fonts/IMPRISHA.TTF",
+    0
+   ]
+  },
+  "informal roman": {
+   "regular": [
+    "%WINDIR%/Fonts/INFROMAN.TTF",
+    0
+   ]
+  },
+  "ink free": {
+   "regular": [
+    "%WINDIR%/Fonts/Inkfree.ttf",
+    0
+   ]
+  },
+  "javanese text": {
+   "regular": [
+    "%WINDIR%/Fonts/javatext.ttf",
+    0
+   ]
+  },
+  "jokerman": {
+   "regular": [
+    "%WINDIR%/Fonts/JOKERMAN.TTF",
+    0
+   ]
+  },
+  "juice itc": {
+   "regular": [
+    "%WINDIR%/Fonts/JUICE___.TTF",
+    0
+   ]
+  },
+  "kristen itc": {
+   "regular": [
+    "%WINDIR%/Fonts/ITCKRIST.TTF",
+    0
+   ]
+  },
+  "kunstler script": {
+   "regular": [
+    "%WINDIR%/Fonts/KUNSTLER.TTF",
+    0
+   ]
+  },
+  "leelawadee": {
+   "bold": [
+    "%WINDIR%/Fonts/LEELAWDB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LEELAWAD.TTF",
+    0
+   ]
+  },
+  "leelawadee ui": {
+   "bold": [
+    "%WINDIR%/Fonts/LeelaUIb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LeelawUI.ttf",
+    0
+   ]
+  },
+  "lucida bright": {
+   "bold": [
+    "%WINDIR%/Fonts/LBRITED.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LBRITE.TTF",
+    0
+   ]
+  },
+  "lucida calligraphy": {
+   "regular": [
+    "%WINDIR%/Fonts/LCALLIG.TTF",
+    0
+   ]
+  },
+  "lucida console": {
+   "regular": [
+    "%WINDIR%/Fonts/lucon.ttf",
+    0
+   ]
+  },
+  "lucida fax": {
+   "bold": [
+    "%WINDIR%/Fonts/LFAXD.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LFAX.TTF",
+    0
+   ]
+  },
+  "lucida handwriting": {
+   "regular": [
+    "%WINDIR%/Fonts/LHANDW.TTF",
+    0
+   ]
+  },
+  "lucida sans": {
+   "bold": [
+    "%WINDIR%/Fonts/LSANSD.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LSANS.TTF",
+    0
+   ]
+  },
+  "lucida sans typewriter": {
+   "bold": [
+    "%WINDIR%/Fonts/LTYPEB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/LTYPE.TTF",
+    0
+   ]
+  },
+  "lucida sans unicode": {
+   "regular": [
+    "%WINDIR%/Fonts/l_10646.ttf",
+    0
+   ]
+  },
+  "magneto": {
+   "bold": [
+    "%WINDIR%/Fonts/MAGNETOB.TTF",
+    0
+   ]
+  },
+  "maiandra gd": {
+   "regular": [
+    "%WINDIR%/Fonts/MAIAN.TTF",
+    0
+   ]
+  },
+  "malgun gothic": {
+   "bold": [
+    "%WINDIR%/Fonts/malgunbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/malgun.ttf",
+    0
+   ]
+  },
+  "marlett": {
+   "regular": [
+    "%WINDIR%/Fonts/marlett.ttf",
+    0
+   ]
+  },
+  "matura mt script capitals": {
+   "regular": [
+    "%WINDIR%/Fonts/MATURASC.TTF",
+    0
+   ]
+  },
+  "microsoft himalaya": {
+   "regular": [
+    "%WINDIR%/Fonts/himalaya.ttf",
+    0
+   ]
+  },
+  "microsoft jhenghei": {
+   "bold": [
+    "%WINDIR%/Fonts/msjhbd.ttc",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/msjh.ttc",
+    0
+   ]
+  },
+  "microsoft jhenghei ui": {
+   "bold": [
+    "%WINDIR%/Fonts/msjhbd.ttc",
+    1
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/msjh.ttc",
+    1
+   ]
+  },
+  "microsoft new tai lue": {
+   "bold": [
+    "%WINDIR%/Fonts/ntailub.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/ntailu.ttf",
+    0
+   ]
+  },
+  "microsoft phagspa": {
+   "bold": [
+    "%WINDIR%/Fonts/phagspab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/phagspa.ttf",
+    0
+   ]
+  },
+  "microsoft sans serif": {
+   "regular": [
+    "%WINDIR%/Fonts/micross.ttf",
+    0
+   ]
+  },
+  "microsoft tai le": {
+   "bold": [
+    "%WINDIR%/Fonts/taileb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/taile.ttf",
+    0
+   ]
+  },
+  "microsoft uighur": {
+   "bold": [
+    "%WINDIR%/Fonts/MSUIGHUB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/MSUIGHUR.TTF",
+    0
+   ]
+  },
+  "microsoft yahei": {
+   "bold": [
+    "%WINDIR%/Fonts/msyhbd.ttc",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/msyh.ttc",
+    0
+   ]
+  },
+  "microsoft yahei ui": {
+   "bold": [
+    "%WINDIR%/Fonts/msyhbd.ttc",
+    1
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/msyh.ttc",
+    1
+   ]
+  },
+  "microsoft yi baiti": {
+   "regular": [
+    "%WINDIR%/Fonts/msyi.ttf",
+    0
+   ]
+  },
+  "mingliu-extb": {
+   "regular": [
+    "%WINDIR%/Fonts/mingliub.ttc",
+    0
+   ]
+  },
+  "mingliu_hkscs-extb": {
+   "regular": [
+    "%WINDIR%/Fonts/mingliub.ttc",
+    2
+   ]
+  },
+  "mingliu_mscs-extb": {
+   "regular": [
+    "%WINDIR%/Fonts/mingliub.ttc",
+    3
+   ]
+  },
+  "mistral": {
+   "regular": [
+    "%WINDIR%/Fonts/MISTRAL.TTF",
+    0
+   ]
+  },
+  "modern no. 20": {
+   "regular": [
+    "%WINDIR%/Fonts/MOD20.TTF",
+    0
+   ]
+  },
+  "mongolian baiti": {
+   "regular": [
+    "%WINDIR%/Fonts/monbaiti.ttf",
+    0
+   ]
+  },
+  "monotype corsiva": {
+   "regular": [
+    "%WINDIR%/Fonts/MTCORSVA.TTF",
+    0
+   ]
+  },
+  "ms gothic": {
+   "regular": [
+    "%WINDIR%/Fonts/msgothic.ttc",
+    0
+   ]
+  },
+  "ms outlook": {
+   "regular": [
+    "%WINDIR%/Fonts/OUTLOOK.TTF",
+    0
+   ]
+  },
+  "ms pgothic": {
+   "regular": [
+    "%WINDIR%/Fonts/msgothic.ttc",
+    2
+   ]
+  },
+  "ms reference sans serif": {
+   "regular": [
+    "%WINDIR%/Fonts/REFSAN.TTF",
+    0
+   ]
+  },
+  "ms reference specialty": {
+   "regular": [
+    "%WINDIR%/Fonts/REFSPCL.TTF",
+    0
+   ]
+  },
+  "ms ui gothic": {
+   "regular": [
+    "%WINDIR%/Fonts/msgothic.ttc",
+    1
+   ]
+  },
+  "mt extra": {
+   "regular": [
+    "%WINDIR%/Fonts/MTEXTRA.TTF",
+    0
+   ]
+  },
+  "mv boli": {
+   "regular": [
+    "%WINDIR%/Fonts/mvboli.ttf",
+    0
+   ]
+  },
+  "myanmar text": {
+   "bold": [
+    "%WINDIR%/Fonts/mmrtextb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/mmrtext.ttf",
+    0
+   ]
+  },
+  "niagara engraved": {
+   "regular": [
+    "%WINDIR%/Fonts/NIAGENG.TTF",
+    0
+   ]
+  },
+  "niagara solid": {
+   "regular": [
+    "%WINDIR%/Fonts/NIAGSOL.TTF",
+    0
+   ]
+  },
+  "nirmala text": {
+   "bold": [
+    "%WINDIR%/Fonts/Nirmala.ttc",
+    4
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/Nirmala.ttc",
+    3
+   ]
+  },
+  "nirmala ui": {
+   "bold": [
+    "%WINDIR%/Fonts/Nirmala.ttc",
+    1
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/Nirmala.ttc",
+    0
+   ]
+  },
+  "nsimsun": {
+   "regular": [
+    "%WINDIR%/Fonts/simsun.ttc",
+    1
+   ]
+  },
+  "ocr a extended": {
+   "regular": [
+    "%WINDIR%/Fonts/OCRAEXT.TTF",
+    0
+   ]
+  },
+  "old english text mt": {
+   "regular": [
+    "%WINDIR%/Fonts/OLDENGL.TTF",
+    0
+   ]
+  },
+  "onyx": {
+   "regular": [
+    "%WINDIR%/Fonts/ONYX.TTF",
+    0
+   ]
+  },
+  "palace script mt": {
+   "regular": [
+    "%WINDIR%/Fonts/PALSCRI.TTF",
+    0
+   ]
+  },
+  "palatino linotype": {
+   "bold": [
+    "%WINDIR%/Fonts/palab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/pala.ttf",
+    0
+   ]
+  },
+  "papyrus": {
+   "regular": [
+    "%WINDIR%/Fonts/PAPYRUS.TTF",
+    0
+   ]
+  },
+  "parchment": {
+   "regular": [
+    "%WINDIR%/Fonts/PARCHM.TTF",
+    0
+   ]
+  },
+  "perpetua": {
+   "bold": [
+    "%WINDIR%/Fonts/PERB____.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/PER_____.TTF",
+    0
+   ]
+  },
+  "perpetua titling mt": {
+   "bold": [
+    "%WINDIR%/Fonts/PERTIBD.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/PERTILI.TTF",
+    0
+   ]
+  },
+  "playbill": {
+   "regular": [
+    "%WINDIR%/Fonts/PLAYBILL.TTF",
+    0
+   ]
+  },
+  "pmingliu-extb": {
+   "regular": [
+    "%WINDIR%/Fonts/mingliub.ttc",
+    1
+   ]
+  },
+  "poor richard": {
+   "regular": [
+    "%WINDIR%/Fonts/POORICH.TTF",
+    0
+   ]
+  },
+  "pristina": {
+   "regular": [
+    "%WINDIR%/Fonts/PRISTINA.TTF",
+    0
+   ]
+  },
+  "rage italic": {
+   "regular": [
+    "%WINDIR%/Fonts/RAGE.TTF",
+    0
+   ]
+  },
+  "ravie": {
+   "regular": [
+    "%WINDIR%/Fonts/RAVIE.TTF",
+    0
+   ]
+  },
+  "rockwell": {
+   "bold": [
+    "%WINDIR%/Fonts/ROCKB.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/ROCK.TTF",
+    0
+   ]
+  },
+  "rockwell condensed": {
+   "bold": [
+    "%WINDIR%/Fonts/ROCCB___.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/ROCC____.TTF",
+    0
+   ]
+  },
+  "rockwell extra bold": {
+   "regular": [
+    "%WINDIR%/Fonts/ROCKEB.TTF",
+    0
+   ]
+  },
+  "sans serif collection": {
+   "regular": [
+    "%WINDIR%/Fonts/SansSerifCollection.ttf",
+    0
+   ]
+  },
+  "script mt bold": {
+   "regular": [
+    "%WINDIR%/Fonts/SCRIPTBL.TTF",
+    0
+   ]
+  },
+  "segoe fluent icons": {
+   "regular": [
+    "%WINDIR%/Fonts/SegoeIcons.ttf",
+    0
+   ]
+  },
+  "segoe mdl2 assets": {
+   "regular": [
+    "%WINDIR%/Fonts/segmdl2.ttf",
+    0
+   ]
+  },
+  "segoe print": {
+   "bold": [
+    "%WINDIR%/Fonts/segoeprb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/segoepr.ttf",
+    0
+   ]
+  },
+  "segoe script": {
+   "bold": [
+    "%WINDIR%/Fonts/segoescb.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/segoesc.ttf",
+    0
+   ]
+  },
+  "segoe ui": {
+   "bold": [
+    "%WINDIR%/Fonts/segoeuib.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/segoeui.ttf",
+    0
+   ]
+  },
+  "segoe ui emoji": {
+   "regular": [
+    "%WINDIR%/Fonts/seguiemj.ttf",
+    0
+   ]
+  },
+  "segoe ui historic": {
+   "regular": [
+    "%WINDIR%/Fonts/seguihis.ttf",
+    0
+   ]
+  },
+  "segoe ui symbol": {
+   "regular": [
+    "%WINDIR%/Fonts/seguisym.ttf",
+    0
+   ]
+  },
+  "segoe ui variable": {
+   "regular": [
+    "%WINDIR%/Fonts/SegUIVar.ttf",
+    0
+   ]
+  },
+  "showcard gothic": {
+   "regular": [
+    "%WINDIR%/Fonts/SHOWG.TTF",
+    0
+   ]
+  },
+  "simsun": {
+   "regular": [
+    "%WINDIR%/Fonts/simsun.ttc",
+    0
+   ]
+  },
+  "simsun-extb": {
+   "regular": [
+    "%WINDIR%/Fonts/simsunb.ttf",
+    0
+   ]
+  },
+  "simsun-extg": {
+   "regular": [
+    "%WINDIR%/Fonts/SimsunExtG.ttf",
+    0
+   ]
+  },
+  "sitka": {
+   "regular": [
+    "%WINDIR%/Fonts/SitkaVF-Italic.ttf",
+    0
+   ]
+  },
+  "snap itc": {
+   "regular": [
+    "%WINDIR%/Fonts/SNAP____.TTF",
+    0
+   ]
+  },
+  "stencil": {
+   "regular": [
+    "%WINDIR%/Fonts/STENCIL.TTF",
+    0
+   ]
+  },
+  "sylfaen": {
+   "regular": [
+    "%WINDIR%/Fonts/sylfaen.ttf",
+    0
+   ]
+  },
+  "symbol": {
+   "regular": [
+    "%WINDIR%/Fonts/symbol.ttf",
+    0
+   ]
+  },
+  "tahoma": {
+   "bold": [
+    "%WINDIR%/Fonts/tahomabd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/tahoma.ttf",
+    0
+   ]
+  },
+  "tempus sans itc": {
+   "regular": [
+    "%WINDIR%/Fonts/TEMPSITC.TTF",
+    0
+   ]
+  },
+  "times new roman": {
+   "bold": [
+    "%WINDIR%/Fonts/timesbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/times.ttf",
+    0
+   ]
+  },
+  "trebuchet ms": {
+   "bold": [
+    "%WINDIR%/Fonts/trebucbd.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/trebuc.ttf",
+    0
+   ]
+  },
+  "tw cen mt": {
+   "bold": [
+    "%WINDIR%/Fonts/TCB_____.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/TCM_____.TTF",
+    0
+   ]
+  },
+  "tw cen mt condensed": {
+   "bold": [
+    "%WINDIR%/Fonts/TCCB____.TTF",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/TCCM____.TTF",
+    0
+   ]
+  },
+  "tw cen mt condensed extra bold": {
+   "regular": [
+    "%WINDIR%/Fonts/TCCEB.TTF",
+    0
+   ]
+  },
+  "unispace": {
+   "bold": [
+    "%WINDIR%/Fonts/unispace bd.ttf",
+    0
+   ]
+  },
+  "verdana": {
+   "bold": [
+    "%WINDIR%/Fonts/verdanab.ttf",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/verdana.ttf",
+    0
+   ]
+  },
+  "viner hand itc": {
+   "regular": [
+    "%WINDIR%/Fonts/VINERITC.TTF",
+    0
+   ]
+  },
+  "vivaldi": {
+   "regular": [
+    "%WINDIR%/Fonts/VIVALDII.TTF",
+    0
+   ]
+  },
+  "vladimir script": {
+   "regular": [
+    "%WINDIR%/Fonts/VLADIMIR.TTF",
+    0
+   ]
+  },
+  "webdings": {
+   "regular": [
+    "%WINDIR%/Fonts/webdings.ttf",
+    0
+   ]
+  },
+  "wide latin": {
+   "regular": [
+    "%WINDIR%/Fonts/LATINWD.TTF",
+    0
+   ]
+  },
+  "wingdings": {
+   "regular": [
+    "%WINDIR%/Fonts/wingding.ttf",
+    0
+   ]
+  },
+  "wingdings 2": {
+   "regular": [
+    "%WINDIR%/Fonts/WINGDNG2.TTF",
+    0
+   ]
+  },
+  "wingdings 3": {
+   "regular": [
+    "%WINDIR%/Fonts/WINGDNG3.TTF",
+    0
+   ]
+  },
+  "yu gothic": {
+   "bold": [
+    "%WINDIR%/Fonts/YuGothB.ttc",
+    0
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/YuGothL.ttc",
+    0
+   ]
+  },
+  "yu gothic ui": {
+   "bold": [
+    "%WINDIR%/Fonts/YuGothB.ttc",
+    1
+   ],
+   "regular": [
+    "%WINDIR%/Fonts/YuGothL.ttc",
+    1
+   ]
+  }
+ }
+}

@@ -120,7 +120,17 @@ fn nombres(data: &[u8], index: u32) -> (Option<String>, String) {
         return (None, String::new());
     };
     let primero = |ids: &[u16]| ids.iter().find_map(|&id| nombre_sfnt(name, id));
-    (primero(&[1, 16]), primero(&[2, 17]).unwrap_or_default())
+    // Orden de FreeType: nombres tipográficos (16/17) antes que los heredados (1/2), y
+    // los WWS (21/22) sólo si la tabla OS/2 no declara que los otros ya son WWS.
+    let ya_es_wws = tabla(data, index, b"OS/2").is_some_and(|os2| {
+        be16(os2, 0) != Some(0xffff) && be16(os2, 62).is_some_and(|sel| sel & 256 != 0)
+    });
+    let (familias, estilos): (&[u16], &[u16]) = if ya_es_wws {
+        (&[16, 1], &[17, 2])
+    } else {
+        (&[21, 16, 1], &[22, 17, 2])
+    };
+    (primero(familias), primero(estilos).unwrap_or_default())
 }
 
 /// Archivo de fuente y la cara (face index) en su interior.
