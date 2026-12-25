@@ -29,6 +29,11 @@ const SERVED: &[&str] = &[
     "clock.date",
 ];
 
+#[inline]
+fn round_1_decimal(val: f64) -> f64 {
+    (val * 10.0).round() / 10.0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MemorySample {
     pub percent: f64,
@@ -115,7 +120,7 @@ impl SysinfoSource for RealSysinfoSource {
             return 0.0;
         };
         let _ = s.refresh_cpu_usage();
-        (s.global_cpu_usage() as f64).clamp(0.0, 100.0)
+        round_1_decimal((s.global_cpu_usage() as f64).clamp(0.0, 100.0))
     }
 
     fn cpu_clock(&mut self) -> Option<f64> {
@@ -139,7 +144,7 @@ impl SysinfoSource for RealSysinfoSource {
         let total = s.total_memory();
         let used = s.used_memory();
         let percent = if total > 0 {
-            (used as f64 / total as f64) * 100.0
+            round_1_decimal((used as f64 / total as f64) * 100.0)
         } else {
             0.0
         };
@@ -513,11 +518,11 @@ impl Provider for SysinfoProvider {
             "cpu.name_short".into(),
             Value::Text(short_cpu_name(&self.cpu_name).to_uppercase()),
         );
-        sample.insert("cpu.load".into(), Value::Num(cpu_load));
+        sample.insert("cpu.load".into(), Value::Num(round_1_decimal(cpu_load)));
         if let Some(mhz) = freq {
             sample.insert("cpu.clock".into(), Value::Num(mhz));
         }
-        sample.insert("mem.load".into(), Value::Num(vm.percent));
+        sample.insert("mem.load".into(), Value::Num(round_1_decimal(vm.percent)));
         sample.insert("mem.used".into(), Value::Num(vm.used_bytes as f64 / gib));
         sample.insert("mem.total".into(), Value::Num(vm.total_bytes as f64 / gib));
         sample.insert("net.down".into(), Value::Num(down));

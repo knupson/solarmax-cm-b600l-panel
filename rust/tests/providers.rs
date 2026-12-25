@@ -138,6 +138,18 @@ fn test_an_explicit_date_format_still_wins() {
     assert_eq!(p.date(t), strftime_local("%Y-%m-%d", t));
 }
 
+#[test]
+fn test_psutil_load_percentages_are_rounded_to_one_decimal() {
+    let mut src = FakeSysinfoSource::default();
+    src.load = 24.567;
+    src.mem.percent = 67.891;
+    let mut p = SysinfoProvider::with_source(src);
+    let sample = p.read();
+    assert_eq!(num(&sample["cpu.load"]), 24.6);
+    assert_eq!(num(&sample["mem.load"]), 67.9);
+}
+
+
 // no aplica: test_the_cim_query_decodes_as_utf8_and_not_the_ansi_codepage; necesita wmi_provider de Task 10.
 
 #[test]
