@@ -337,14 +337,17 @@ fn test_two_writers_do_not_share_the_temp_file() {
     let path = tmp.path.join("p.json");
     write_json(&path, &minimal());
 
-    if let Ok(mut lock) = crate::layout::loader::LAST_TEMP_PATHS.lock() {
-        lock.clear();
-    }
-
     save_raw(&minimal(), &path).unwrap();
     save_raw(&minimal(), &path).unwrap();
 
-    let vistos = crate::layout::loader::LAST_TEMP_PATHS.lock().unwrap().clone();
+    // La lista es global y los otros tests guardan en paralelo: sólo cuentan los de esta carpeta.
+    let vistos: Vec<_> = crate::layout::loader::LAST_TEMP_PATHS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.parent() == Some(tmp.path.as_path()))
+        .cloned()
+        .collect();
     assert_eq!(vistos.len(), 2);
     assert_ne!(vistos[0], vistos[1], "it reused the same temp file: {:?}", vistos);
 
