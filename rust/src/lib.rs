@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod cli;
+pub mod editor;
 pub mod layout;
 pub mod paths;
 pub mod metrics;
