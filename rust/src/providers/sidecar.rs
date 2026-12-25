@@ -689,7 +689,7 @@ fn run_loop(core: Arc<SidecarCore>) {
                     if !line.starts_with('{') {
                         continue;
                     }
-                    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(line) else {
+                    let Some(parsed) = parse_line(line) else {
                         continue;
                     };
                     if !parsed.is_object() {
@@ -724,5 +724,64 @@ fn run_loop(core: Arc<SidecarCore>) {
             return;
         }
         attempt += 1;
+    }
+}
+
+/// Parsea una línea del sidecar. PowerShell 5.1 escribe `NaN` e `Infinity` sueltos cuando un
+/// sensor devuelve eso, y `json.loads` de Python los acepta; `serde_json` no. Sin esto, un solo
+/// sensor en NaN tira la línea entera y se pierden todas las métricas del sidecar. Se cambian
+/// por `null` (métrica ausente, "--" en el panel) fuera de las cadenas y se vuelve a parsear.
+pub(crate) fn parse_line(line: &str) -> Option<serde_json::Value> {
+    if let Ok(v) = serde_json::from_str(line) {
+        return Some(v);
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        if in_str {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+        }
+        let token = ["-Infinity", "Infinity", "NaN"].into_iter().find(|t| rest.starts_with(t));
+        if let Some(t) = token {
+            out.push_str("null");
+            rest = &rest[t.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    serde_json::from_str(&out).ok()
+}
+
+#[cfg(test)]
+mod tests_parse_line {
+    use super::parse_line;
+
+    #[test]
+    fn nan_e_infinity_de_powershell_no_tiran_la_linea() {
+        let v = parse_line(r#"{"c":Infinity,"d":-Infinity,"b":NaN,"a":1.5,"s":"NaN y Infinity"}"#)
+            .expect("la línea tiene que parsear");
+        assert!(v["b"].is_null() && v["c"].is_null() && v["d"].is_null());
+        assert_eq!(v["a"], 1.5);
+        assert_eq!(v["s"], "NaN y Infinity");
+    }
+
+    #[test]
+    fn una_linea_rota_sigue_descartandose() {
+        assert!(parse_line(r#"{"a":1"#).is_none());
     }
 }
