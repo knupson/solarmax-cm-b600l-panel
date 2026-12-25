@@ -1,0 +1,574 @@
+mod support;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+use support::TempDir;
+use vmaxpanel::install::{self, DiagnosticInputs, InstallOptions};
+
+struct Env {
+    _tmp: TempDir,
+    root: PathBuf,
+    profile: PathBuf,
+    inputs: DiagnosticInputs,
+    options: InstallOptions,
+}
+impl Env {
+    fn new() -> Self {
+        let tmp = TempDir::new();
+        let root = tmp.path().to_path_buf();
+        let profile = root.join("vitals.json");
+        fs::write(&profile, serde_json::to_vec(&minimal()).unwrap()).unwrap();
+        let inputs = DiagnosticInputs {
+            sensors_dll: root.join("missing.dll"),
+            ..Default::default()
+        };
+        let options = InstallOptions {
+            executable: root.join("vmaxpanel.exe"),
+            usuario: "DOM\\u".into(),
+            working_dir: root.clone(),
+            log: Some(root.join("l.log")),
+            temp_dir: root.clone(),
+        };
+        Self {
+            _tmp: tmp,
+            root,
+            profile,
+            inputs,
+            options,
+        }
+    }
+    fn checks(&self) -> Vec<install::Chequeo> {
+        install::diagnosticar(&self.profile, &self.inputs)
+    }
+    fn check(&self, name: &str) -> install::Chequeo {
+        self.checks()
+            .into_iter()
+            .find(|c| c.nombre == name)
+            .unwrap()
+    }
+    fn xml(&self) -> String {
+        install::xml_tarea(
+            &self.profile,
+            self.options.log.as_deref(),
+            &self.options.executable,
+            &self.options.usuario,
+            &self.options.working_dir,
+        )
+        .unwrap()
+    }
+    fn raw(&self, raw: Value) {
+        fs::write(&self.profile, serde_json::to_vec(&raw).unwrap()).unwrap();
+    }
+}
+fn minimal() -> Value {
+    json!({"version":1,"name":"Test","designed_for":{"width":320,"height":1480},"panel":{"rotate":180,"brightness":100,"fps":1,"jpeg_quality":82},"fonts":{"f":{"family":"Consolas","size":14}},"background":{"type":"solid","color":"#000000"},"widgets":[{"id":"a","type":"text","metric":"cpu.load","x":0,"y":0,"font":"f","color":"#FFFFFF","format":"{:.0f}"}]})
+}
+#[derive(Default)]
+struct FakeRunner {
+    calls: Vec<Vec<String>>,
+    code: i32,
+    salida: String,
+}
+impl FakeRunner {
+    fn run(&mut self, argv: &[String]) -> (i32, String) {
+        self.calls.push(argv.to_vec());
+        (self.code, self.salida.clone())
+    }
+}
+fn tag(xml: &str, name: &str) -> String {
+    xml.split_once(&format!("<{name}>"))
+        .unwrap()
+        .1
+        .split_once(&format!("</{name}>"))
+        .unwrap()
+        .0
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+#[test]
+fn test_a_missing_ffmpeg_is_a_warning_not_a_failure() {
+    let e = Env::new();
+    assert_eq!(e.check("ffmpeg").ok, None);
+    assert!(!install::bloquea(&e.checks()));
+}
+#[test]
+fn test_an_invalid_profile_blocks_the_install() {
+    let e = Env::new();
+    fs::write(&e.profile, b"{ no es json").unwrap();
+    assert_eq!(e.check("profile").ok, Some(false));
+    assert!(install::bloquea(&e.checks()));
+}
+#[test]
+fn test_a_panel_that_is_not_plugged_in_does_not_block() {
+    let mut e = Env::new();
+    e.inputs.panel = Err("no panel".into());
+    assert_eq!(e.check("panel").ok, None);
+    assert!(!install::bloquea(&e.checks()));
+}
+#[test]
+fn test_the_diagnosis_reports_the_dependencies_it_found() {
+    let e = Env::new();
+    let c = e.checks();
+    // El binario reemplaza los paquetes de Python por dependencias compiladas.
+    for n in [
+        "rust",
+        "image",
+        "serialport",
+        "sysinfo",
+        "sensors",
+        "ffmpeg",
+        "profile",
+        "panel",
+    ] {
+        assert!(c.iter().any(|c| c.nombre == n));
+    }
+}
+#[test]
+fn test_the_task_xml_runs_the_tray_with_the_profile() {
+    let e = Env::new();
+    let x = e.xml();
+    assert_eq!(tag(&x, "Command"), e.options.executable.to_string_lossy());
+    let a = tag(&x, "Arguments");
+    assert!(a.starts_with("--bandeja --profile \""));
+    assert!(a.contains(e.profile.to_str().unwrap()));
+    assert!(a.contains("--log \""));
+}
+#[test]
+fn test_the_task_survives_running_on_battery() {
+    let x = Env::new().xml();
+    for t in ["DisallowStartIfOnBatteries", "StopIfGoingOnBatteries"] {
+        assert_eq!(tag(&x, t), "false");
+    }
+}
+#[test]
+fn test_the_task_has_no_time_limit() {
+    assert_eq!(tag(&Env::new().xml(), "ExecutionTimeLimit"), "PT0S");
+}
+#[test]
+fn test_paths_with_ampersands_do_not_break_the_xml() {
+    let mut e = Env::new();
+    e.profile = e.root.join("a & b.json");
+    e.options.executable = e.root.join("Games & Things/vmaxpanel.exe");
+    e.options.usuario = "DOM\\u<&>".into();
+    let x = e.xml();
+    assert!(x.contains("a &amp; b.json"));
+    assert!(tag(&x, "Arguments").contains("a & b.json"));
+    assert_eq!(tag(&x, "UserId"), "DOM\\u<&>");
+}
+#[test]
+fn test_installing_registers_the_task_by_xml() {
+    let e = Env::new();
+    let mut r = FakeRunner::default();
+    let (code, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| r.run(a));
+    assert_eq!(code, 0);
+    let a = r.calls.last().unwrap();
+    for v in ["/Create", "/XML", install::TAREA, "/F"] {
+        assert!(a.iter().any(|s| s == v));
+    }
+    assert!(a[0].ends_with("schtasks.exe"));
+    assert!(l.join(" ").contains(install::TAREA));
+}
+#[test]
+fn test_the_xml_file_is_utf16_and_gets_cleaned_up() {
+    let e = Env::new();
+    let mut seen = None;
+    let (code, _) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| {
+        let p = PathBuf::from(&a[a.iter().position(|v| v == "/XML").unwrap() + 1]);
+        let b = fs::read(&p).unwrap();
+        assert_eq!(&b[..2], b"\xff\xfe");
+        let s = String::from_utf16(
+            &b[2..]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert!(s.contains("--bandeja"));
+        seen = Some(p);
+        (0, String::new())
+    });
+    assert_eq!(code, 0);
+    assert!(!seen.unwrap().exists());
+}
+#[test]
+fn test_installing_stops_before_touching_the_system_if_a_check_blocks() {
+    let e = Env::new();
+    fs::write(&e.profile, b"{").unwrap();
+    let mut r = FakeRunner::default();
+    let (c, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |a| r.run(a));
+    assert_eq!(c, 2);
+    assert!(r.calls.is_empty());
+    assert!(l.join(" ").contains("profile"));
+}
+#[test]
+fn test_a_failing_schtasks_is_reported_not_swallowed() {
+    let e = Env::new();
+    let (c, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |_| {
+        (1, "Access is denied.".into())
+    });
+    assert_eq!(c, 1);
+    assert!(l.join(" ").contains("Access is denied."));
+}
+#[test]
+fn test_uninstalling_deletes_the_task() {
+    let mut r = FakeRunner::default();
+    assert_eq!(install::desinstalar(&mut |a| r.run(a)).0, 0);
+    assert_eq!(&r.calls[0][1..], ["/Delete", "/TN", install::TAREA, "/F"]);
+}
+#[test]
+fn test_uninstalling_a_task_that_is_not_there_is_not_an_error() {
+    let (c, l) = install::desinstalar(&mut |_| {
+        (
+            1,
+            "ERROR: The system cannot find the file specified.".into(),
+        )
+    });
+    assert_eq!(c, 0);
+    assert!(l.join(" ").contains("no estaba registrada"));
+}
+// no aplica: test_the_cli_diagnoses_without_touching_anything; despacho CLI de la Task 11, ausente en esta rama.
+// no aplica: test_the_cli_install_flag_reaches_the_installer; despacho CLI de la Task 11.
+// no aplica: test_the_cli_uninstall_flag_reaches_the_installer; despacho CLI de la Task 11.
+#[test]
+fn test_a_port_already_in_use_says_who_probably_has_it() {
+    let mut e = Env::new();
+    e.inputs.panel = Err("PermissionError(13, Acceso denegado.)".into());
+    let c = e.check("panel");
+    assert_eq!(c.ok, None);
+    assert!(c.detalle.contains("en uso"));
+    assert!(c.detalle.contains("LCD Control"));
+}
+#[test]
+fn test_a_serial_exception_wrapping_the_permission_error_is_recognized() {
+    let mut e = Env::new();
+    e.inputs.panel =
+        Err("could not open port 'COM3': PermissionError(13, 'Acceso denegado.', None, 5)".into());
+    assert!(e.check("panel").detalle.contains("en uso"));
+}
+#[test]
+fn test_the_task_runs_elevated() {
+    assert_eq!(tag(&Env::new().xml(), "RunLevel"), "HighestAvailable");
+}
+#[test]
+fn test_a_denied_registration_says_it_needs_admin() {
+    let e = Env::new();
+    let (c, l) = install::instalar(&e.profile, &e.options, &e.inputs, &mut |_| {
+        (1, "ERROR: Access is denied.".into())
+    });
+    assert_eq!(c, 1);
+    assert!(l.join(" ").contains("administrador"));
+}
+fn stop(
+    processes: Vec<(u32, Option<String>)>,
+    kill: bool,
+    task_code: i32,
+) -> (i32, Vec<String>, Vec<u32>, Vec<Vec<String>>) {
+    let mut r = FakeRunner {
+        code: task_code,
+        ..Default::default()
+    };
+    let mut killed = Vec::new();
+    let (c, l) = install::parar(
+        &mut |a| r.run(a),
+        &mut |p| {
+            if kill {
+                killed.push(p);
+            }
+            kill
+        },
+        &mut || processes.clone(),
+    );
+    (c, l, killed, r.calls)
+}
+fn proc(pid: u32, line: &str) -> (u32, Option<String>) {
+    (pid, Some(line.into()))
+}
+#[test]
+fn test_stopping_stops_the_task_and_kills_the_processes() {
+    let (c, l, k, a) = stop(
+        vec![
+            proc(111, "pythonw.exe -m vmaxpanel.tray"),
+            proc(222, "powershell.exe -File sensors.ps1"),
+            proc(333, "notepad.exe"),
+        ],
+        true,
+        0,
+    );
+    assert_eq!(c, 0);
+    assert_eq!(k, [111, 222]);
+    assert!(a[0].contains(&"/End".into()));
+    assert!(l.join(" ").contains("111"));
+}
+#[test]
+fn test_stopping_when_nothing_is_running_is_not_an_error() {
+    let (c, l, _, _) = stop(vec![], true, 1);
+    assert_eq!(c, 0);
+    let s = l.join(" ").to_lowercase();
+    assert!(s.contains("no quedaron procesos"));
+    assert!(s.contains("no estaba registrada"));
+}
+#[test]
+fn test_stopping_does_not_touch_an_unrelated_python() {
+    let (_, _, k, _) = stop(
+        vec![
+            proc(1, "python.exe otra_cosa.py"),
+            proc(2, "python.exe -m pytest"),
+            proc(3, "pythonw.exe -m vmaxpanel --profile x.json"),
+        ],
+        true,
+        0,
+    );
+    assert_eq!(k, [3]);
+}
+// no aplica: test_the_cli_has_a_stop_flag; despacho CLI de la Task 11.
+#[test]
+fn test_a_process_it_cannot_inspect_is_reported_not_ignored() {
+    let (c, l, _, _) = stop(vec![(999, None)], true, 0);
+    assert_eq!(c, 0);
+    let s = l.join(" ");
+    assert!(s.contains("administrador"));
+    assert!(s.contains("999"));
+}
+#[test]
+fn test_a_process_it_cannot_kill_is_reported() {
+    let (_, l, _, _) = stop(vec![proc(7, "pythonw.exe -m vmaxpanel.tray")], false, 0);
+    let s = l.join(" ").to_lowercase();
+    assert!(s.contains("no se pudo terminar"));
+    assert!(s.contains("administrador"));
+}
+#[test]
+fn test_missing_sensors_dll_limits_but_does_not_block() {
+    let e = Env::new();
+    assert_eq!(e.check("sensors").ok, None);
+    assert!(!install::bloquea(&e.checks()));
+}
+#[test]
+fn test_the_sensors_check_says_where_to_get_the_dll() {
+    let s = Env::new().check("sensors").detalle;
+    for t in ["LibreHardwareMonitor", "github", "0.9.5", "TODAS", "PawnIO"] {
+        assert!(s.contains(t), "{s}");
+    }
+}
+#[test]
+fn test_the_sensors_check_lists_what_is_lost_without_it() {
+    let s = Env::new().check("sensors").detalle;
+    for t in ["GPU", "por núcleo", "RPM"] {
+        assert!(s.contains(t));
+    }
+}
+#[test]
+fn test_the_task_gets_an_absolute_profile_path() {
+    let e = Env::new();
+    let rel = Path::new("perfiles/mio.json");
+    let x = install::xml_tarea(
+        rel,
+        Some(Path::new("vmaxpanel.log")),
+        &e.options.executable,
+        "DOM\\u",
+        &e.root,
+    )
+    .unwrap();
+    assert!(tag(&x, "Arguments").contains(&format!(
+        "--profile \"{}\"",
+        std::path::absolute(rel).unwrap().display()
+    )));
+    assert!(tag(&x, "Arguments").contains(&format!(
+        "--log \"{}\"",
+        std::path::absolute("vmaxpanel.log").unwrap().display()
+    )));
+}
+#[test]
+fn test_stop_does_not_kill_the_process_that_is_running_it() {
+    let (_, _, k, _) = stop(
+        vec![
+            proc(std::process::id(), "python.exe -m vmaxpanel --stop"),
+            proc(4321, "pythonw.exe -u -m vmaxpanel.tray --profile apex.json"),
+        ],
+        true,
+        0,
+    );
+    assert_eq!(k, [4321]);
+}
+#[test]
+fn test_stop_recognises_its_own_process_by_either_spelling() {
+    for flag in ["--stop", "--parar"] {
+        let (_, _, k, _) = stop(
+            vec![proc(
+                std::process::id(),
+                &format!("python.exe -m vmaxpanel {flag}"),
+            )],
+            true,
+            0,
+        );
+        assert!(k.is_empty());
+    }
+}
+#[test]
+fn test_uninstalling_a_task_that_is_not_there_is_idempotent_in_any_language() {
+    let mut seen = false;
+    let (c, _) = install::desinstalar(&mut |a| {
+        seen |= a.iter().any(|v| v == "/Query");
+        (1, "FEHLER: Der angegebene Task existiert nicht.".into())
+    });
+    assert_eq!(c, 0);
+    assert!(seen);
+}
+#[test]
+fn test_a_delete_that_fails_for_a_real_reason_still_reports_failure() {
+    let (c, _) = install::desinstalar(&mut |a| {
+        if a.iter().any(|v| v == "/Delete") {
+            (1, "ERROR: Access is denied.".into())
+        } else {
+            (0, String::new())
+        }
+    });
+    assert_ne!(c, 0);
+}
+#[test]
+fn test_the_diagnostic_names_the_metrics_this_machine_cannot_serve() {
+    let mut e = Env::new();
+    let mut raw = minimal();
+    for (i, m) in ["vol.Z.used", "core.9.temp"].iter().enumerate() {
+        let mut w = raw["widgets"][0].clone();
+        w["id"] = json!(format!("b{i}"));
+        w["metric"] = json!(m);
+        raw["widgets"].as_array_mut().unwrap().push(w);
+    }
+    e.raw(raw);
+    e.inputs.catalog = Ok(BTreeSet::from(["cpu.load".into()]));
+    let c = e.check("metrics");
+    assert_eq!(c.ok, None);
+    for s in ["vol.Z.used", "core.9.temp"] {
+        assert!(c.detalle.contains(s));
+    }
+    assert!(!c.detalle.contains("cpu.load"));
+}
+#[test]
+fn test_the_diagnostic_is_quiet_when_every_metric_resolves() {
+    let mut e = Env::new();
+    e.inputs.catalog = Ok(BTreeSet::from(["cpu.load".into()]));
+    assert_eq!(e.check("metrics").ok, Some(true));
+}
+fn dll(e: &Env, text: &str) -> PathBuf {
+    let p = e.root.join("LibreHardwareMonitorLib.dll");
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    fs::write(&p, bytes).unwrap();
+    p
+}
+#[test]
+fn test_the_diagnostic_reports_a_dll_that_would_load_winring0() {
+    let e = Env::new();
+    let c = install::chequeo_ring0(&dll(&e, "WinRing0"), &[], None);
+    assert_eq!(c.ok, None);
+    assert!(c.detalle.contains("WinRing0"));
+    assert!(c.detalle.contains("PawnIO"));
+}
+#[test]
+fn test_the_diagnostic_is_happy_with_a_pawnio_build() {
+    let e = Env::new();
+    assert_eq!(
+        install::chequeo_ring0(&dll(&e, "PawnIO"), &[], None).ok,
+        Some(true)
+    );
+}
+#[test]
+fn test_the_diagnostic_notices_the_driver_is_loaded_right_now() {
+    let e = Env::new();
+    let c = install::chequeo_ring0(
+        &dll(&e, "PawnIO"),
+        &[(
+            "R0powershell".into(),
+            "Running".into(),
+            r"\??\C:\WINDOWS\powershell.sys".into(),
+        )],
+        None,
+    );
+    assert_eq!(c.ok, None);
+    assert!(c.detalle.contains("R0powershell"));
+    assert!(c.detalle.contains("sc.exe delete"));
+}
+#[test]
+fn test_no_sensor_dll_means_no_ring0_question() {
+    let e = Env::new();
+    assert_eq!(
+        install::chequeo_ring0(&e.inputs.sensors_dll, &[], None).ok,
+        Some(true)
+    );
+}
+#[test]
+fn test_the_diagnostic_reports_the_dll_version() {
+    let e = Env::new();
+    let c = install::chequeo_ring0(&dll(&e, "PawnIO"), &[], Some("0.9.6.0"));
+    assert_eq!(c.ok, Some(true));
+    assert!(c.detalle.contains("0.9.6"));
+}
+#[test]
+fn test_an_old_dll_is_called_out_by_version_even_without_the_driver_string() {
+    let e = Env::new();
+    let c = install::chequeo_ring0(&dll(&e, "nada relevante"), &[], Some("0.9.3.0"));
+    assert_eq!(c.ok, None);
+    assert!(c.detalle.contains("0.9.3"));
+    assert!(c.detalle.contains("0.9.5"));
+}
+#[test]
+fn parar_reconoce_python_y_rust() {
+    let (_, _, k, _) = stop(
+        vec![
+            proc(111, "pythonw -m vmaxpanel.tray"),
+            proc(222, "vmaxpanel.exe --bandeja"),
+            proc(333, r"powershell -File vmaxpanel\sensors.ps1"),
+            proc(std::process::id(), "vmaxpanel.exe --parar"),
+            proc(444, "notepad.exe"),
+        ],
+        true,
+        0,
+    );
+    assert_eq!(k, [111, 222, 333]);
+}
+
+#[test]
+fn reconoce_rust_por_el_ejecutable_y_no_por_un_argumento_ajeno() {
+    for line in [
+        r#""C:\Games & Things\VMAXPANEL.EXE" --bandeja"#,
+        r"C:\panel\vmaxpanel.exe --editor",
+        "vmaxpanel.exe --stop",
+    ] {
+        assert!(install::es_mio(line));
+    }
+    for line in [
+        "notepad.exe vmaxpanel.exe",
+        r#"notepad.exe "C:\panel\vmaxpanel.exe""#,
+        "otro-vmaxpanel.exe --bandeja",
+    ] {
+        assert!(!install::es_mio(line));
+    }
+}
+
+#[test]
+fn servicios_ring0_usa_runner_inyectado_y_filtra_lineas_invalidas() {
+    let services = install::servicios_ring0(&mut |argv| {
+        assert!(argv[0].ends_with("powershell.exe"));
+        assert!(argv.iter().any(|a| a == "-NonInteractive"));
+        (
+            0,
+            "ruido\nR0powershell|Running|C:\\powershell.sys\n|Running|x\nR0python|Stopped|x.sys\n"
+                .into(),
+        )
+    });
+    assert_eq!(
+        services,
+        [
+            (
+                "R0powershell".into(),
+                "Running".into(),
+                r"C:\powershell.sys".into()
+            ),
+            ("R0python".into(), "Stopped".into(), "x.sys".into())
+        ]
+    );
+}
