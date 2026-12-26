@@ -236,9 +236,10 @@ $busSinPreguntar = @(7, 12, 13, 14, 15)
 $discosFisicos = @()
 $letrasPorDisco = @{}
 $discosLeidos = [datetime]::MinValue
+$discosRes = @()
 
 function Leer-Discos {
-    # La lista de discos y sus letras cambia poco: se refresca cada 30 s.
+    # La lista de discos, sus letras y sus temperaturas se refrescan cada 30 s.
     if (([datetime]::Now - $script:discosLeidos).TotalSeconds -ge 30) {
         $script:discosLeidos = [datetime]::Now
         $script:discosFisicos = @(Get-CimInstance -Namespace $nsAlmacen -ClassName MSFT_PhysicalDisk `
@@ -255,20 +256,25 @@ function Leer-Discos {
             $mapa["$n"] += "${letra}:"
         }
         $script:letrasPorDisco = $mapa
+        # Las temperaturas tambien se leen cada 30 s, no en cada vuelta. Cada
+        # MSFT_StorageReliabilityCounter le cuesta CPU a WmiPrvSE y a smphost, y
+        # un disco no cambia de temperatura en un segundo. Entre lecturas se
+        # reemite el ultimo valor, asi el gate de frescura sigue viendo datos.
+        $res = @()
+        foreach ($d in $script:discosFisicos) {
+            $t = $null
+            try {
+                $r = Get-CimAssociatedInstance -InputObject $d -ResultClassName MSFT_StorageReliabilityCounter `
+                        -OperationTimeoutSec 2
+                if ($null -ne $r.Temperature -and $r.Temperature -gt 0) { $t = [double]$r.Temperature }
+            } catch { }
+            $letras = $script:letrasPorDisco["$($d.DeviceId)"]
+            $nombre = if ($letras) { ($letras | Sort-Object) -join '/' } else { "#$($d.DeviceId)" }
+            $res += ,@{ temp = $t; name = $nombre }
+        }
+        $script:discosRes = $res
     }
-    $res = @()
-    foreach ($d in $script:discosFisicos) {
-        $t = $null
-        try {
-            $r = Get-CimAssociatedInstance -InputObject $d -ResultClassName MSFT_StorageReliabilityCounter `
-                    -OperationTimeoutSec 2
-            if ($null -ne $r.Temperature -and $r.Temperature -gt 0) { $t = [double]$r.Temperature }
-        } catch { }
-        $letras = $script:letrasPorDisco["$($d.DeviceId)"]
-        $nombre = if ($letras) { ($letras | Sort-Object) -join '/' } else { "#$($d.DeviceId)" }
-        $res += ,@{ temp = $t; name = $nombre }
-    }
-    , $res
+    , $script:discosRes
 }
 
 while ($true) {
